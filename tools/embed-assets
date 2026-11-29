@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Write examples/dispatch/assets.hirsel from the files in examples/dispatch/web.
+
+Run it after changing the page or replacing the Datastar bundle.
+"""
+from pathlib import Path
+
+root = Path(__file__).resolve().parent.parent / "examples" / "dispatch"
+
+
+def literal(raw: bytes) -> str:
+    out = []
+    for byte in raw:
+        if byte == 0x0A:
+            out.append("\\n")
+        elif byte in (0x22, 0x5C):
+            out.append("\\" + chr(byte))
+        elif 0x20 <= byte < 0x7F:
+            out.append(chr(byte))
+        else:
+            out.append(f"\\x{byte:02x}")
+    return '"' + "".join(out) + '"'
+
+
+def text(raw: bytes) -> str:
+    out = []
+    for char in raw.decode("utf-8"):
+        if char == "\n":
+            out.append("\\n")
+        elif char in '"\\':
+            out.append("\\" + char)
+        elif char == "\r" or char == "\t":
+            out.append({"\r": "\\r", "\t": "\\t"}[char])
+        else:
+            out.append(char)
+    return '"' + "".join(out) + '"'
+
+
+source = (
+    "// Written by tools/embed-assets from examples/dispatch/web. Do not edit.\n\n"
+    f"pub const PAGE: String = {text((root / 'web' / 'index.html').read_bytes())}\n\n"
+    f"pub const DATASTAR: String = {text((root / 'web' / 'datastar.js').read_bytes())}\n"
+)
+(root / "assets.hirsel").write_text(source, encoding="utf-8")

@@ -1,0 +1,26 @@
+pkg_v1.Package(
+    name: "local/dispatch",
+    version: "1.0.0",
+    charge: ChargeV1,
+    sources: [("board.hirsel", "board"), ("assets.hirsel", "assets"), ("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("store", Toolchain(package: "store", major: 1, authority: [])),
+        ("runner", Toolchain(package: "runner", major: 1, authority: [])),
+        ("datastar", Published(package: "hirsel.ai/datastar", major: 1,
+            root: "@DATASTAR_ROOT@", locator: Archive("datastar.hpkg"), authority: [])),
+    ],
+    tests: Some(Tests(
+        sources: [("laws/dom.hirsel", "dom"), ("laws/served.hirsel", "served_laws")],
+        root_limit: Some(268435456),
+        grants: [
+            Clock,
+            Random,
+            Tasks,
+            Net(Listen(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+            Net(Connect(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+        ],
+        runs: [],
+    )),
+    program: Some(Program(module: Some("main"))),
+)

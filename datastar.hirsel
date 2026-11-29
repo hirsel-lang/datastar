@@ -1,0 +1,512 @@
+/// Markup under construction. Bytes enter only as element and attribute names, which are
+/// checked, or as attribute values and text, which are escaped. There is no raw entry.
+pub opaque type Html {
+    out: Bytes,
+    names: List[String],
+    tag: bool,
+}
+
+/// One part of a query answer to draw. `Value` is the query's codec value. `Row` is one
+/// present row: the slot it belongs to, its key without the table prefix and its codec value.
+pub scoped type Part = Value(View[Bytes]) | Row(slot: u64, key: View[Bytes], value: View[Bytes])
+
+const PATCH: String = "event: datastar-patch-elements\n"
+
+const ELEMENTS: String = "data: elements "
+
+fn name_byte(c: u8, first: bool) -> bool {
+    if (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') {
+        return true
+    }
+    !first && (int.is_ascii_digit(c) || c == b'-' || c == b'_' || c == b'.' || c == b':')
+}
+
+fn checked_name(name: String) {
+    let raw = string.as_bytes(name)
+    if list.len(raw) == 0 {
+        fail("datastar: an element or attribute name is empty")
+    }
+    for i in 0u64 .. list.len(raw) {
+        if !name_byte(raw[i], i == 0) {
+            fail("datastar: an element or attribute name holds a byte outside [A-Za-z0-9_.:-]")
+        }
+    }
+}
+
+fn void_element(name: String) -> bool {
+    name == "area" || name == "base" || name == "br" || name == "col" || name == "embed" || name ==
+        "hr" || name == "img" || name == "input" || name == "link" || name == "meta" || name ==
+        "source" || name == "track" || name == "wbr"
+}
+
+/// script and style hold raw text, which no escaping makes safe. template content is inert.
+fn refused_element(name: String) -> bool {
+    let lower = std.string.to_lower(name)
+    lower == "script" || lower == "style" || lower == "template" || lower == "plaintext" || lower ==
+        "xmp" || lower == "iframe" || lower == "noscript" || lower == "noembed" || lower ==
+        "noframes"
+}
+
+/// Appends `s` escaped for HTML text and for a double-quoted attribute value.
+/// The five specials become character references. CR and LF become `&#13;` and `&#10;`, so
+/// escaped data never ends an SSE line. U+0000 becomes U+FFFD.
+pub fn escape(mut out: Bytes, s: String) {
+    for c in string.as_bytes(s) {
+        if c == b'&' {
+            list.append(mut out, b"&amp;")
+        } else if c == b'<' {
+            list.append(mut out, b"&lt;")
+        } else if c == b'>' {
+            list.append(mut out, b"&gt;")
+        } else if c == b'"' {
+            list.append(mut out, b"&quot;")
+        } else if c == b'\'' {
+            list.append(mut out, b"&#39;")
+        } else if c == b'\n' {
+            list.append(mut out, b"&#10;")
+        } else if c == b'\r' {
+            list.append(mut out, b"&#13;")
+        } else if c == 0u8 {
+            list.append(mut out, b"\xef\xbf\xbd")
+        } else {
+            list.push(mut out, c)
+        }
+    }
+}
+
+fn settle(mut h: Html) {
+    if h.tag {
+        list.push(mut h.out, b'>')
+        h.tag = false
+    }
+}
+
+/// Starts an element. Attributes may follow until the first text, child or close.
+pub fn open(mut h: Html, name: String) {
+    checked_name(name)
+    if refused_element(name) {
+        fail("datastar: script, style, template and other raw-text elements are refused")
+    }
+    settle(mut h)
+    list.push(mut h.out, b'<')
+    list.append(mut h.out, string.as_bytes(name))
+    list.push(mut h.names, string.from(name))
+    h.tag = true
+}
+
+/// Adds `name="value"` to the element just opened. The row's own `id` is the package's.
+pub fn attr(mut h: Html, name: String, value: String) {
+    checked_name(name)
+    if !h.tag {
+        fail("datastar: an attribute must follow open, before text or a child")
+    }
+    if list.len(h.names) == 1 && std.string.to_lower(name) == "id" {
+        fail("datastar: the id of a row or value element is derived from its key")
+    }
+    list.push(mut h.out, b' ')
+    list.append(mut h.out, string.as_bytes(name))
+    list.append(mut h.out, b"=\"")
+    escape(mut h.out, value)
+    list.push(mut h.out, b'"')
+}
+
+/// Adds escaped text to the open element.
+pub fn text(mut h: Html, s: String) {
+    settle(mut h)
+    escape(mut h.out, s)
+}
+
+/// Ends the innermost element the caller opened.
+pub fn close(mut h: Html) {
+    if list.len(h.names) <= 1 {
+        fail("datastar: close without a matching open")
+    }
+    shut(mut h)
+}
+
+fn shut(mut h: Html) {
+    settle(mut h)
+    let name = option.unwrap(list.pop(mut h.names))
+    if !void_element(name) {
+        list.append(mut h.out, b"</")
+        list.append(mut h.out, string.as_bytes(name))
+        list.push(mut h.out, b'>')
+    }
+}
+
+fn checked_region(id: String) {
+    let raw = string.as_bytes(id)
+    if list.len(raw) == 0 || raw[0] < b'a' || raw[0] > b'z' {
+        fail("datastar: a region id starts with a lowercase letter")
+    }
+    for c in raw {
+        if !((c >= b'a' && c <= b'z') || int.is_ascii_digit(c) || c == b'-') {
+            fail("datastar: a region id holds a byte outside [a-z0-9-]")
+        }
+    }
+}
+
+fn push_hex(mut out: Bytes, raw: Bytes) {
+    let digits = b"0123456789abcdef"
+    for c in raw {
+        list.push(mut out, digits[int.widen(c >> 4u8)])
+        list.push(mut out, digits[int.widen(c & 15u8)])
+    }
+}
+
+fn push_decimal(mut out: Bytes, n: u64) {
+    let mut text_form = string.new()
+    string.push_u64(mut text_form, n)
+    list.append(mut out, string.as_bytes(text_form))
+}
+
+fn push_list_id(mut out: Bytes, id: String, slot: u64) {
+    list.append(mut out, string.as_bytes(id))
+    list.push(mut out, b'-')
+    push_decimal(mut out, slot)
+}
+
+/// The element id of a row: `<region>-<slot>-<lowercase hex of the key>`.
+pub fn row_id(id: String, slot: u64, key: Bytes) -> String {
+    let mut out: Bytes = list.new()
+    push_row_id(mut out, id, slot, key)
+    result.unwrap(string.from_utf8(take out))
+}
+
+fn push_row_id(mut out: Bytes, id: String, slot: u64, key: Bytes) {
+    push_list_id(mut out, id, slot)
+    list.push(mut out, b'-')
+    push_hex(mut out, key)
+}
+
+fn draw_part(mut out: Bytes, element_id: Bytes, part: Part, draw: scoped fn(Part, mut Html)) {
+    let mut names: List[String] = list.new()
+    list.push(mut names, "div")
+    let mut h = Html(out: replace(mut out, list.new()), names: take names, tag: true)
+    list.append(mut h.out, b"<div id=\"")
+    list.append(mut h.out, element_id)
+    list.push(mut h.out, b'"')
+    draw(part, mut h)
+    while list.len(h.names) != 0 {
+        shut(mut h)
+    }
+    out = replace(mut h.out, list.new())
+}
+
+// The image is this connection's present rows in (slot, key) order. An entry is the slot as a
+// little-endian u16, the key length as a little-endian u32, and the key.
+type Entry {
+    at: u64,
+    end: u64,
+    found: bool,
+    after: Option[(u64, u64)],
+    index: u64,
+}
+
+fn entry_end(image: Bytes, at: u64) -> u64 {
+    let n: u32 = list.word_le(image, at + 2)
+    at + 6 + int.widen(n)
+}
+
+fn locate(image: Bytes, slot: u64, key: Bytes) -> Entry {
+    let mut at = 0u64
+    let mut after: Option[(u64, u64)] = None
+    let mut index = 0u64
+    while at < list.len(image) {
+        let end = entry_end(image, at)
+        let here: u16 = list.word_le(image, at)
+        let held: u64 = int.widen(here)
+        if held == slot {
+            match list.compare_bytes(list.slice(image, at + 6, end), key) {
+                Equal => return Entry(at, end, found: true, after, index),
+                Greater => return Entry(at, end: at, found: false, after, index),
+                Less => {
+                    after = Some((at + 6, end))
+                },
+            }
+        } else if held > slot {
+            return Entry(at, end: at, found: false, after, index)
+        }
+        at = end
+        index += 1
+    }
+    Entry(at, end: at, found: false, after, index)
+}
+
+fn insert_entry(mut image: Bytes, at: u64, slot: u64, key: Bytes) {
+    let before = list.len(image)
+    let size = 6 + list.len(key)
+    list.fill(mut image, size, 0u8)
+    list.copy_within(mut image, at, at + size, before - at)
+    let narrow_slot: u16 = int.narrow(slot)
+    let narrow_len: u32 = int.narrow(list.len(key))
+    list.set_word_le(mut image, at, narrow_slot)
+    list.set_word_le(mut image, at + 2, narrow_len)
+    list.copy_from_slice(mut image, at + 6, key)
+}
+
+fn remove_entry(mut image: Bytes, at: u64, end: u64) {
+    let before = list.len(image)
+    list.copy_within(mut image, end, at, before - end)
+    list.truncate(mut image, before - (end - at))
+}
+
+fn push_selector(mut out: Bytes, mode: String, target: Bytes) {
+    list.append(mut out, string.as_bytes(PATCH))
+    list.append(mut out, b"data: mode ")
+    list.append(mut out, string.as_bytes(mode))
+    list.append(mut out, b"\ndata: selector #")
+    list.append(mut out, target)
+    list.push(mut out, b'\n')
+}
+
+fn complete(id: String, slots: u64, batch: runner.HttpRenderBatch, draw: scoped fn(Part,
+    mut Html)) -> runner.HttpRendered {
+    let mut image: Bytes = list.with_capacity(list.len(batch.rows))
+    // Rows are drawn in arrival order and placed in key order: `spans[i]` is the markup in
+    // `drawn` of the image's i-th entry.
+    let mut drawn: Bytes = list.new()
+    let mut spans: List[(u64, u64)] = list.new()
+    runner.ctx.rows(batch, scoped fn(row: runner.HttpRenderRow) {
+        let Some(value) = row.value else {
+            return
+        }
+        if row.slot >= slots {
+            fail("datastar: a row names a slot the region does not declare")
+        }
+        let place = locate(image, row.slot, row.key)
+        if place.found {
+            fail("datastar: a complete Batch repeats a row key")
+        }
+        insert_entry(mut image, place.at, row.slot, row.key)
+        let mut element_id: Bytes = list.new()
+        push_row_id(mut element_id, id, row.slot, row.key)
+        let start = list.len(drawn)
+        draw_part(mut drawn, element_id, Row(slot: row.slot, key: row.key, value), draw)
+        list.push(mut spans, (start, list.len(drawn)))
+        let mut i = list.len(spans) - 1
+        while i > place.index {
+            list.swap(mut spans, i, i - 1)
+            i -= 1
+        }
+    })
+    let mut event: Bytes = list.new()
+    list.append(mut event, string.as_bytes(PATCH))
+    list.append(mut event, string.as_bytes(ELEMENTS))
+    list.append(mut event, b"<div id=\"")
+    list.append(mut event, string.as_bytes(id))
+    list.append(mut event, b"\">")
+    let mut value_id: Bytes = std.http.copy_bytes(string.as_bytes(id))
+    list.append(mut value_id, b"-value")
+    draw_part(mut event, value_id, Value(batch.value), draw)
+    let mut at = 0u64
+    let mut next = 0u64
+    for slot in 0u64 .. slots {
+        list.append(mut event, b"<div id=\"")
+        push_list_id(mut event, id, slot)
+        list.append(mut event, b"\">")
+        while at < list.len(image) && entry_slot(image, at) == slot {
+            let (start, end) = spans[next]
+            list.append(mut event, list.slice(drawn, start, end))
+            at = entry_end(image, at)
+            next += 1
+        }
+        list.append(mut event, b"</div>")
+    }
+    list.append(mut event, b"</div>\n\n")
+    runner.HttpRendered(image: take image, event: take event)
+}
+
+fn entry_slot(image: Bytes, at: u64) -> u64 {
+    let here: u16 = list.word_le(image, at)
+    int.widen(here)
+}
+
+fn delta(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes, draw: scoped fn(
+    Part, mut Html)) -> runner.HttpRendered {
+    let mut image: Bytes = list.with_capacity(list.len(previous) + list.len(batch.rows))
+    list.append(mut image, previous)
+    let mut event: Bytes = list.new()
+    if list.len(batch.value) != 0 {
+        list.append(mut event, string.as_bytes(PATCH))
+        list.append(mut event, string.as_bytes(ELEMENTS))
+        let mut value_id: Bytes = std.http.copy_bytes(string.as_bytes(id))
+        list.append(mut value_id, b"-value")
+        draw_part(mut event, value_id, Value(batch.value), draw)
+        list.append(mut event, b"\n\n")
+    }
+    runner.ctx.rows(batch, scoped fn(row: runner.HttpRenderRow) {
+        if row.slot >= slots {
+            fail("datastar: a row names a slot the region does not declare")
+        }
+        let place = locate(image, row.slot, row.key)
+        let mut element_id: Bytes = list.new()
+        push_row_id(mut element_id, id, row.slot, row.key)
+        let Some(value) = row.value else {
+            if place.found {
+                remove_entry(mut image, place.at, place.end)
+                push_selector(mut event, "remove", element_id)
+                list.push(mut event, b'\n')
+            }
+            return
+        }
+        if place.found {
+            list.append(mut event, string.as_bytes(PATCH))
+        } else {
+            match place.after {
+                Some((start, end)) => {
+                    let mut target: Bytes = list.new()
+                    push_row_id(mut target, id, row.slot, list.slice(image, start, end))
+                    push_selector(mut event, "after", target)
+                },
+                None => {
+                    let mut target: Bytes = list.new()
+                    push_list_id(mut target, id, row.slot)
+                    push_selector(mut event, "prepend", target)
+                },
+            }
+            insert_entry(mut image, place.at, row.slot, row.key)
+        }
+        list.append(mut event, string.as_bytes(ELEMENTS))
+        draw_part(mut event, element_id, Row(slot: row.slot, key: row.key, value), draw)
+        list.append(mut event, b"\n\n")
+    })
+    if list.len(event) == 0 {
+        // Runner refuses an empty event. A Batch that changes nothing drawn is a comment.
+        list.append(mut event, b":\n\n")
+    }
+    runner.HttpRendered(image: take image, event: take event)
+}
+
+/// Renders one Batch of a managed subscription as Datastar events for the region `id`.
+///
+/// A complete Batch, including a repair, replaces the region: one `datastar-patch-elements`
+/// event carries `<div id="{id}">`, the value element `{id}-value` and one list
+/// `{id}-{slot}` per slot holding that slot's rows in key order. Morphing by id removes every
+/// row the Batch does not hold. A delta folds into `previous`: a removed row is a `remove`
+/// event, a changed row patches its own element, and a new row is placed after its
+/// predecessor in key order. `draw` writes each part's attributes and children.
+///
+/// Call it from the function installed as `runner.HttpRenderer.render`.
+pub fn render(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes,
+    draw: scoped fn(Part, mut Html)) -> runner.HttpRendered {
+    checked_region(id)
+    if slots > 65535 {
+        fail("datastar: a region has at most 65535 slots")
+    }
+    if batch.complete {
+        return complete(id, slots, batch, draw)
+    }
+    delta(id, slots, batch, previous, draw)
+}
+
+/// The event Runner sends when the Caller's authority ends: the region with nothing in it.
+pub fn withdrawal(id: String) -> Bytes {
+    checked_region(id)
+    let mut event: Bytes = list.new()
+    list.append(mut event, string.as_bytes(PATCH))
+    list.append(mut event, string.as_bytes(ELEMENTS))
+    list.append(mut event, b"<div id=\"")
+    list.append(mut event, string.as_bytes(id))
+    list.append(mut event, b"\" data-withdrawn=\"\"></div>\n\n")
+    take event
+}
+
+/// Builds the renderer for a managed route. `allowance` bounds the bytes one connection may
+/// hold for its image, staged Batches, queued event and one render. `steps` bounds a render.
+pub fn renderer(id: String, render_batch: fn(runner.HttpRenderBatch, Bytes) -> runner.HttpRendered,
+    allowance: u64, steps: u64) -> runner.HttpRenderer {
+    runner.HttpRenderer(allowance, steps, render: render_batch, withdraw: arc.new(withdrawal(id)))
+}
+
+/// Signals to patch in the browser that sent one command.
+pub opaque type Signals {
+    out: Bytes,
+}
+
+pub fn signals() -> Signals {
+    Signals(out: list.new())
+}
+
+fn push_json_string(mut out: Bytes, s: String) {
+    let digits = b"0123456789abcdef"
+    list.push(mut out, b'"')
+    for c in string.as_bytes(s) {
+        if c < 32u8 || c == b'"' || c == b'\\' || c == b'<' || c == b'>' || c == b'&' || c ==
+            127u8 {
+            list.append(mut out, b"\\u00")
+            list.push(mut out, digits[int.widen(c >> 4u8)])
+            list.push(mut out, digits[int.widen(c & 15u8)])
+        } else {
+            list.push(mut out, c)
+        }
+    }
+    list.push(mut out, b'"')
+}
+
+fn member(mut s: Signals, name: String) {
+    let raw = string.as_bytes(name)
+    if list.len(raw) == 0 {
+        fail("datastar: a signal name is empty")
+    }
+    for i in 0u64 .. list.len(raw) {
+        let c = raw[i]
+        let letter = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_'
+        if !letter && (i == 0 || !int.is_ascii_digit(c)) {
+            fail("datastar: a signal name holds a byte outside [A-Za-z0-9_]")
+        }
+    }
+    if list.len(s.out) == 0 {
+        list.push(mut s.out, b'{')
+    } else {
+        list.push(mut s.out, b',')
+    }
+    list.push(mut s.out, b'"')
+    list.append(mut s.out, raw)
+    list.append(mut s.out, b"\":")
+}
+
+/// Sets a signal to a string. The value is a JSON string with every control, quote,
+/// backslash, `<`, `>` and `&` written as `\u00XX`.
+pub fn set_text(mut s: Signals, name: String, value: String) {
+    member(mut s, name)
+    push_json_string(mut s.out, value)
+}
+
+pub fn set_u64(mut s: Signals, name: String, value: u64) {
+    member(mut s, name)
+    push_decimal(mut s.out, value)
+}
+
+pub fn set_bool(mut s: Signals, name: String, value: bool) {
+    member(mut s, name)
+    if value {
+        list.append(mut s.out, b"true")
+    } else {
+        list.append(mut s.out, b"false")
+    }
+}
+
+/// One `datastar-patch-signals` event for the response to the command that owns it.
+pub fn patch_signals(take s: Signals) -> Bytes {
+    let Signals(out: take body) = take s
+    let mut event: Bytes = list.new()
+    list.append(mut event, b"event: datastar-patch-signals\ndata: signals ")
+    if list.len(body) == 0 {
+        list.append(mut event, b"{")
+    } else {
+        list.append(mut event, body)
+    }
+    list.append(mut event, b"}\n\n")
+    take event
+}
+
+/// The reply to a Datastar command: an event-stream body holding one signal patch. Send it
+/// from the handler that ran the command, never on the subscription, so another caller's
+/// write cannot clear this browser's draft.
+pub fn reply(status: u16, take s: Signals) -> Result[std.http.Response, std.http.ResponseError] {
+    let mut response = std.http.response(status, patch_signals(take s), false)?
+    std.http.header(mut response, b"Content-Type", b"text/event-stream")?
+    std.http.header(mut response, b"Cache-Control", b"no-store")?
+    Ok(take response)
+}

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Packs this checkout's hirsel.ai/datastar, binds the dispatch example to that archive and
+# embeds the example's page.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+example="$root/examples/dispatch"
+python3 "$root/tools/embed-assets"
+packed=$(hirsel pack "$root" --output "$example/datastar.hpkg")
+read -r _ _ digest <<< "$packed"
+if [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    printf '%s\n' "$packed" >&2
+    exit 1
+fi
+sed "s/@DATASTAR_ROOT@/$digest/" "$example/hirsel.hcfg.in" > "$example/hirsel.hcfg"
+# The example's served laws read documents with the package's one reference DOM model.
+mkdir -p "$example/laws"
+cp "$root/laws/dom.hirsel" "$example/laws/dom.hirsel"
+hirsel lock "$example"

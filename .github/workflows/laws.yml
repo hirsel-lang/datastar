@@ -1,0 +1,42 @@
+name: Package laws
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HIRSEL_VERSION: v0.4.1-pre
+  HIRSEL_TARGET_ARCHIVE: hirsel-v0.4.1-pre-x86_64-unknown-linux-gnu.tar.gz
+  HIRSEL_TARGET_ARCHIVE_SHA256: b76dd38595a96503bc855869fa6056da7689e2a66c73b075cf6ecc3e8d09a302
+
+jobs:
+  laws:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Hirsel toolchain
+        run: |
+          set -euo pipefail
+          base="https://github.com/hirsel-lang/hirsel/releases/download/$HIRSEL_VERSION"
+          prefix="$RUNNER_TEMP/hirsel"
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --tlsv1.2 -fsSLO "$base/SHA256SUMS"
+          curl --proto '=https' --tlsv1.2 -fsSLO "$base/$HIRSEL_TARGET_ARCHIVE"
+          checksum="$HIRSEL_TARGET_ARCHIVE_SHA256  $HIRSEL_TARGET_ARCHIVE"
+          grep -Fx -- "$checksum" SHA256SUMS | sha256sum --check --strict -
+          mkdir "$prefix"
+          tar -xzf "$HIRSEL_TARGET_ARCHIVE" -C "$prefix"
+          test -x "$prefix/hirsel"
+          echo "$prefix" >> "$GITHUB_PATH"
+      - name: Run the package laws
+        run: |
+          hirsel test . --locked --rerun --test-timeout 300
+          hirsel laws check .
+      - name: Run the served laws against the packed archive
+        run: tools/check-packed

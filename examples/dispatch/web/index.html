@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatch board</title>
+<style>
+  body { font: 16px/1.4 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+  .ticket { border: 1px solid #bbb; border-radius: 6px; padding: .5rem .75rem; margin: .5rem 0; cursor: pointer; }
+  .ticket.selected { border-color: #1a5fb4; box-shadow: 0 0 0 2px #1a5fb433; }
+  .tech { margin-left: .75rem; color: #555; }
+  .note { margin: .25rem 0; color: #333; }
+  button { margin-right: .4rem; }
+  textarea, input { font: inherit; width: 100%; box-sizing: border-box; }
+  #board[data-withdrawn]::before { content: "Your session ended. Sign in again to see the board."; color: #a51d2d; }
+  aside { margin-top: 2rem; color: #555; font-size: .9rem; }
+</style>
+<script>
+  // Demo sign-in: ?as=dispatcher, ?as=tech-1 or ?as=tech-2, and ?ttl=<ms> for a credential
+  // that expires. A real deployment gets a signed token from its identity provider.
+  const page = new URLSearchParams(location.search)
+  const ttl = Number(page.get('ttl') || 0)
+  const token = (page.get('as') || 'dispatcher') + (ttl ? '.' + (Date.now() + ttl) : '')
+  const authorization = { Authorization: 'Bearer ' + token }
+  // Runner needs each command's stream identity: 32 hex digits, then a position counted from 0.
+  const stream = Date.now().toString(16).padStart(16, '0') +
+    Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('')
+  let next = 0
+  window.command = () => ({ headers: { ...authorization, 'Idempotency-Key': `"${stream}.${next++}"` } })
+  // The board reconnects after any end of its stream, so a reset or a dropped link repairs itself.
+  window.live = () => ({ headers: authorization, retry: 'always', retryInterval: 300, retryMaxWait: 5000, retryMaxCount: 100000 })
+  // A plain JSON read of the same Place. No Datastar is involved.
+  window.summary = async () => {
+    const reply = await fetch('/summary', { headers: authorization })
+    document.getElementById('summary').textContent = JSON.stringify(await reply.json())
+  }
+  // A service that is not Hirsel, called from the same page.
+  window.addEventListener('DOMContentLoaded', async () => {
+    const service = page.get('shift')
+    if (!service) return
+    const reply = await fetch(service)
+    document.getElementById('shift').textContent = (await reply.json()).shift
+  })
+</script>
+<script type="module" src="/datastar.js"></script>
+</head>
+<body data-signals="{_sel: 0, _note: '', _title: '', _status: ''}">
+  <h1>Dispatch board</h1>
+  <div data-init="@get('/board', live())"></div>
+  <div id="board"></div>
+
+  <h2>New ticket</h2>
+  <input id="title" data-bind="_title" placeholder="What needs doing?">
+  <button id="create" type="button"
+    data-on:click="@post('/create?title=' + encodeURIComponent($_title), command())">Create</button>
+
+  <h2 data-text="$_sel ? 'Note for ticket #' + $_sel : 'Select a ticket to write a note'"></h2>
+  <textarea id="note" data-bind="_note" rows="3"></textarea>
+  <button id="send" type="button"
+    data-on:click="@post('/note?ticket=' + $_sel + '&text=' + encodeURIComponent($_note), command())">Save note</button>
+  <p id="status" data-text="$_status"></p>
+
+  <aside>
+    <button id="read-summary" type="button" onclick="summary()">Read summary as JSON</button>
+    <code id="summary"></code>
+    <p>Shift service: <span id="shift">not asked</span></p>
+  </aside>
+</body>
+</html>

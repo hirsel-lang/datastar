@@ -1,0 +1,8 @@
+.hirsel-core/
+__pycache__/
+# Written by tools/prepare-example.
+examples/dispatch/assets.hirsel
+examples/dispatch/datastar.hpkg
+examples/dispatch/hirsel.hcfg
+examples/dispatch/hirsel.lock
+examples/dispatch/laws/dom.hirsel

@@ -1,0 +1,138 @@
+// The reference DOM for every law in this package. It holds a document as markup and applies
+// Datastar events to it by the rules of the Datastar SSE reference: a patch without a mode
+// replaces the element whose id matches the fragment's root, `remove` deletes the selected
+// element, `after` inserts behind it and `prepend` inserts as its first child. It reads only
+// the wire, never the renderer's image.
+pub fn find(hay: Bytes, needle: Bytes, from: u64) -> Option[u64] {
+    let n = list.len(needle)
+    let mut at = from
+    while at + n <= list.len(hay) {
+        if list.slice(hay, at, at + n) == needle {
+            return Some(at)
+        }
+        at += 1
+    }
+    None
+}
+
+type Extent {
+    start: u64,
+    inner: u64,
+    end: u64,
+}
+
+fn after_tag(doc: Bytes, from: u64) -> u64 {
+    option.unwrap(find(doc, b">", from)) + 1
+}
+
+fn extent(doc: Bytes, id: Bytes) -> Extent {
+    let mut needle: Bytes = list.new()
+    list.append(mut needle, b" id=\"")
+    list.append(mut needle, id)
+    list.push(mut needle, b'"')
+    let Some(named) = find(doc, needle, 0) else {
+        fail("the event selects an element the document does not hold")
+    }
+    if let Some(_) = find(doc, needle, named + 1) {
+        fail("the document holds one id twice")
+    }
+    let mut start = named
+    while doc[start] != b'<' {
+        start -= 1
+    }
+    let inner = after_tag(doc, named)
+    let mut depth = 1u64
+    let mut at = inner
+    loop {
+        let open = option.unwrap(find(doc, b"<", at))
+        if doc[open + 1] == b'/' {
+            depth -= 1
+        } else {
+            depth += 1
+        }
+        at = after_tag(doc, open)
+        if depth == 0 {
+            return Extent(start, inner, end: at)
+        }
+    }
+}
+
+fn splice(doc: Bytes, start: u64, end: u64, with: Bytes) -> Bytes {
+    let mut out: Bytes = list.new()
+    list.append(mut out, list.slice(doc, 0, start))
+    list.append(mut out, with)
+    list.append(mut out, list.slice(doc, end, list.len(doc)))
+    take out
+}
+
+fn starts_with(raw: Bytes, prefix: Bytes) -> bool {
+    list.len(raw) >= list.len(prefix) && list.slice(raw, 0, list.len(prefix)) == prefix
+}
+
+fn apply_event(doc: Bytes, event: Bytes) -> Bytes {
+    if event == b":" {
+        return std.http.copy_bytes(doc)
+    }
+    let mut mode: Bytes = list.new()
+    let mut selector: Bytes = list.new()
+    let mut elements: Bytes = list.new()
+    let mut at = 0u64
+    let mut first = true
+    while at < list.len(event) {
+        let end = match find(event, b"\n", at) {
+            Some(found) => found,
+            None => list.len(event),
+        }
+        let line = list.slice(event, at, end)
+        at = end + 1
+        if first {
+            if line != b"event: datastar-patch-elements" {
+                fail("the stream holds an event that is not datastar-patch-elements")
+            }
+            first = false
+        } else if starts_with(line, b"data: mode ") {
+            list.append(mut mode, list.slice(line, 11, list.len(line)))
+        } else if starts_with(line, b"data: selector #") {
+            list.append(mut selector, list.slice(line, 16, list.len(line)))
+        } else if starts_with(line, b"data: elements ") {
+            list.append(mut elements, list.slice(line, 15, list.len(line)))
+        } else {
+            fail("the event holds a line the Datastar reference does not define")
+        }
+    }
+    if mode == b"remove" {
+        let gone = extent(doc, selector)
+        return splice(doc, gone.start, gone.end, b"")
+    }
+    if mode == b"after" {
+        let before = extent(doc, selector)
+        return splice(doc, before.end, before.end, elements)
+    }
+    if mode == b"prepend" {
+        let parent = extent(doc, selector)
+        return splice(doc, parent.inner, parent.inner, elements)
+    }
+    if list.len(mode) != 0 || list.len(selector) != 0 {
+        fail("the event uses a mode this package never sends")
+    }
+    if !starts_with(elements, b"<div id=\"") {
+        fail("a morphed fragment does not start with its id")
+    }
+    let quote = option.unwrap(find(elements, b"\"", 9))
+    let old = extent(doc, list.slice(elements, 9, quote))
+    splice(doc, old.start, old.end, elements)
+}
+
+/// The document after `events`, a run of complete SSE events, reaches it.
+pub fn apply(doc: Bytes, events: Bytes) -> Bytes {
+    let mut now = std.http.copy_bytes(doc)
+    let mut at = 0u64
+    while at < list.len(events) {
+        let Some(end) = find(events, b"\n\n", at) else {
+            fail("the stream ends inside an event")
+        }
+        now = apply_event(now, list.slice(events, at, end))
+        at = end + 2
+    }
+    take now
+}

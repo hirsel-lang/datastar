@@ -1,0 +1,639 @@
+/// A dispatch board. A dispatcher creates, assigns and deletes tickets. A technician sees
+/// only the tickets assigned to them and writes a note on each.
+pub type Ticket: codec {
+    id: u64,
+    title: String,
+    tech: u8,
+    note: String,
+}
+
+pub type Tables: shareable + send {
+    tickets: store.Table[u64, Ticket],
+    // The same ticket under "<tech>/<id>", so one technician's work is one key range.
+    assigned: store.Table[String, Ticket],
+    counter: store.Table[u8, u64],
+}
+
+pub fn schema(mut d: store.Declare) -> Result[Tables, store.Error] {
+    let by_id: std.codec.Codec[Ticket] = std.codec.of()
+    let by_tech: std.codec.Codec[Ticket] = std.codec.of()
+    let ticket_rows = store.declare_table(mut d, "tickets", std.codec.key_u64(), take by_id)?
+    let assigned_rows = store.declare_table(mut d, "assigned", std.codec.key_string(),
+        take by_tech)?
+    let count: std.codec.Codec[u64] = std.codec.of()
+    let counter_rows = store.declare_table(mut d, "counter", std.codec.key_u8(), take count)?
+    let tickets = store.finish(mut d, take ticket_rows)?
+    let assigned = store.finish(mut d, take assigned_rows)?
+    let counter = store.finish(mut d, take counter_rows)?
+    Ok(Tables(tickets: take tickets, assigned: take assigned, counter: take counter))
+}
+
+pub const TECHS: u8 = 2u8
+
+const LAST_ID: u64 = 9999999999u64
+
+fn assigned_key(tech: u8, id: u64) -> String {
+    let mut key = string.new()
+    string.push_u64(mut key, int.widen(tech))
+    string.push(mut key, "/")
+    string.push_uint(mut key, id, 10u32, 10u64, '0')
+    take key
+}
+
+/// The dispatcher is 0. Technician n is n. Any other Caller has no role.
+fn role(caller: runner.Caller) -> Option[u8] {
+    if caller.subject == b"dispatcher" {
+        return Some(0u8)
+    }
+    if caller.subject == b"tech-1" {
+        return Some(1u8)
+    }
+    if caller.subject == b"tech-2" {
+        return Some(2u8)
+    }
+    None
+}
+
+fn role_name(tech: u8) -> String {
+    if tech == 0u8 {
+        return "dispatcher"
+    }
+    let mut name = string.from("tech-")
+    string.push_u64(mut name, int.widen(tech))
+    take name
+}
+
+/// Demo credentials: `<name>` or `<name>.<expiry in wall-clock ms>`. A real deployment
+/// verifies a signed token here.
+pub fn bind(_seed: (), credential: Bytes) -> Result[runner.BoundCaller, runner.BindRefusal] {
+    let mut raw = list.slice(credential, 0, list.len(credential))
+    if list.len(raw) > 7 && list.slice(raw, 0, 7) == b"Bearer " {
+        raw = list.slice(credential, 7, list.len(credential))
+    }
+    let mut name_end = list.len(raw)
+    let mut expires: Option[u64] = None
+    for i in 0u64 .. list.len(raw) {
+        if raw[i] == b'.' {
+            name_end = i
+            let mut at = 0u64
+            for digit in list.slice(raw, i + 1, list.len(raw)) {
+                if !int.is_ascii_digit(digit) || at > 99999999999999u64 {
+                    return Error(Rejected)
+                }
+                at = at * 10 + int.widen(digit - b'0')
+            }
+            expires = Some(at)
+            break
+        }
+    }
+    let name = list.slice(raw, 0, name_end)
+    if name != b"dispatcher" && name != b"tech-1" && name != b"tech-2" {
+        return Error(Rejected)
+    }
+    Ok(runner.BoundCaller(caller: store.Caller(issuer: 2u8, subject: std.http.copy_bytes(name)),
+        expires_at_ms: expires))
+}
+
+pub type Viewer: codec {
+    role: String,
+}
+
+fn no_room[T](take _e: T) -> Capacity {
+    Capacity(requested: 1u64, available: 0u64)
+}
+
+/// The dispatcher's answer covers every ticket. A technician's covers their own range of
+/// `assigned`, so a ticket assigned to someone else is never in their Batches.
+pub fn board(_tx: store.Tx, h: Tables, caller: runner.Caller, take _arg: ()) -> Result[
+    runner.Answer[Viewer], Capacity] {
+    let mut visible = runner.covers()
+    let who = match role(caller) {
+        Some(tech) => {
+            if tech == 0u8 {
+                runner.cover(mut visible, "tickets", h.tickets, Unbounded, Unbounded) ?=> no_room
+            } else {
+                runner.cover(mut visible, "assigned", h.assigned, Included(assigned_key(tech,
+                    0u64)), Included(assigned_key(tech, LAST_ID))) ?=> no_room
+            }
+            role_name(tech)
+        },
+        None => string.from("nobody"),
+    }
+    Ok(runner.Answer(value: Viewer(role: take who), covers: take visible))
+}
+
+fn all_tickets(h: Tables) -> store.Table[u64, Ticket] {
+    clone(h.tickets)
+}
+
+fn own_tickets(h: Tables) -> store.Table[String, Ticket] {
+    clone(h.assigned)
+}
+
+pub fn board_slots() -> runner.Slots[Tables] {
+    let mut views: runner.Slots[Tables] = runner.slots()
+    result.unwrap(runner.slot(mut views, "tickets", code.describe(all_tickets)))
+    result.unwrap(runner.slot(mut views, "assigned", code.describe(own_tickets)))
+    take views
+}
+
+pub type Summary: codec {
+    tickets: u64,
+    assigned: u64,
+}
+
+pub fn summary(tx: store.Tx, h: Tables, take _arg: ()) -> Result[runner.Answer[Summary], Capacity] {
+    let tickets = store.count(tx, h.tickets, Unbounded, Unbounded) ?=> no_room
+    let assigned = store.count(tx, h.assigned, Unbounded, Unbounded) ?=> no_room
+    Ok(runner.Answer(value: Summary(tickets, assigned), covers: runner.covers()))
+}
+
+pub type Refused: codec = NotDispatcher | NoTicket | NotYours | NoTech | Stored
+
+fn stored[T](take _e: T) -> Refused {
+    Stored
+}
+
+fn dispatcher(caller: runner.Caller) -> Result[(), Refused] {
+    if role(caller) == Some(0u8) {
+        return Ok(())
+    }
+    Error(NotDispatcher)
+}
+
+fn save(mut tx: store.Tx, h: Tables, ticket: Ticket) -> Result[(), Refused] {
+    store.put(mut tx, h.tickets, ticket.id, clone(ticket)) ?=> stored
+    if ticket.tech != 0u8 {
+        store.put(mut tx, h.assigned, assigned_key(ticket.tech, ticket.id), clone(
+            ticket)) ?=> stored
+    }
+    Ok(())
+}
+
+pub type Create: codec {
+    title: String,
+}
+
+pub fn create(mut tx: store.Tx, h: Tables, caller: runner.Caller, take want: Create) -> Result[u64,
+    Refused] {
+    dispatcher(caller)?
+    let last = match store.fetch(tx, h.counter, 0u8) ?=> stored {
+        Some(n) => n,
+        None => 0u64,
+    }
+    let id = last + 1
+    store.put(mut tx, h.counter, 0u8, id) ?=> stored
+    let Create(title: take title) = take want
+    save(mut tx, h, Ticket(id, title: take title, tech: 0u8, note: string.new()))?
+    Ok(id)
+}
+
+pub type Assign: codec {
+    id: u64,
+    tech: u8,
+}
+
+pub fn assign(mut tx: store.Tx, h: Tables, caller: runner.Caller, take want: Assign) -> Result[(),
+    Refused] {
+    dispatcher(caller)?
+    if want.tech > TECHS {
+        return Error(NoTech)
+    }
+    let Some(take found) = store.fetch(tx, h.tickets, want.id) ?=> stored else {
+        return Error(NoTicket)
+    }
+    let mut ticket = take found
+    if ticket.tech != 0u8 {
+        let _ = store.delete(mut tx, h.assigned, assigned_key(ticket.tech, ticket.id)) ?=> stored
+    }
+    ticket.tech = want.tech
+    save(mut tx, h, ticket)
+}
+
+pub type Remove: codec {
+    id: u64,
+}
+
+pub fn remove(mut tx: store.Tx, h: Tables, caller: runner.Caller, take want: Remove) -> Result[(),
+    Refused] {
+    dispatcher(caller)?
+    let Some(ticket) = store.fetch(tx, h.tickets, want.id) ?=> stored else {
+        return Error(NoTicket)
+    }
+    let _ = store.delete(mut tx, h.tickets, ticket.id) ?=> stored
+    if ticket.tech != 0u8 {
+        let _ = store.delete(mut tx, h.assigned, assigned_key(ticket.tech, ticket.id)) ?=> stored
+    }
+    Ok(())
+}
+
+pub type Note: codec {
+    id: u64,
+    text: String,
+}
+
+pub fn note(mut tx: store.Tx, h: Tables, caller: runner.Caller, take want: Note) -> Result[(),
+    Refused] {
+    let Some(who) = role(caller) else {
+        return Error(NotYours)
+    }
+    let Some(take found) = store.fetch(tx, h.tickets, want.id) ?=> stored else {
+        return Error(NoTicket)
+    }
+    let mut ticket = take found
+    if who != 0u8 && who != ticket.tech {
+        return Error(NotYours)
+    }
+    let Note(text: take text, ..) = take want
+    ticket.note = take text
+    save(mut tx, h, ticket)
+}
+
+const ENTRY_BYTES: u64 = 262144u64
+
+fn summary_key() -> Bytes {
+    runner.client.entry_key(runner.client.query_entry(code.describe(summary), runner.slots()))
+}
+
+pub fn place(mut r: runner.Registry[(), Tables]) -> Result[(), runner.RegisterError] {
+    runner.query_as(mut r, code.describe(board), board_slots(), ENTRY_BYTES, runner.DEFAULT_STEPS)?
+    runner.query(mut r, code.describe(summary), runner.slots(), ENTRY_BYTES, runner.DEFAULT_STEPS)?
+    runner.transact_recovered(mut r, code.describe(create), ENTRY_BYTES, runner.DEFAULT_STEPS)?
+    runner.transact_recovered(mut r, code.describe(assign), ENTRY_BYTES, runner.DEFAULT_STEPS)?
+    runner.transact_recovered(mut r, code.describe(remove), ENTRY_BYTES, runner.DEFAULT_STEPS)?
+    runner.transact_recovered(mut r, code.describe(note), ENTRY_BYTES, runner.DEFAULT_STEPS)?
+    // The page reads this one as plain JSON with fetch. It needs no Datastar.
+    runner.bind(mut r, runner.HttpBinding(op: "summary", method: Get, path: "/summary",
+        entry: summary_key(), fields: list.new(), mode: Read, ok_status: 200u16,
+        error_status: 422u16, body_max: 0u64, arg_max: 4096u64, deadline_ms: 2000u64,
+        steps: runner.DEFAULT_STEPS))
+}
+
+fn button(mut h: datastar.Html, label: String, action: String) {
+    datastar.open(mut h, "button")
+    datastar.attr(mut h, "type", "button")
+    datastar.attr(mut h, "data-on:click__stop", action)
+    datastar.text(mut h, label)
+    datastar.close(mut h)
+}
+
+fn command(path: String, id: u64, rest: String) -> String {
+    let mut action = string.from("@post('")
+    string.push(mut action, path)
+    string.push(mut action, "?ticket=")
+    string.push_u64(mut action, id)
+    string.push(mut action, rest)
+    string.push(mut action, "', command())")
+    take action
+}
+
+fn draw(part: datastar.Part, mut h: datastar.Html) {
+    match part {
+        Value(raw) => {
+            if list.len(raw) == 0 {
+                return
+            }
+            let codec: std.codec.Codec[Viewer] = std.codec.of()
+            let viewer = result.unwrap(std.codec.decode(codec, raw))
+            datastar.attr(mut h, "class", "viewer")
+            datastar.text(mut h, "Signed in as ")
+            datastar.text(mut h, viewer.role)
+        },
+        Row(slot, value, ..) => {
+            let codec: std.codec.Codec[Ticket] = std.codec.of()
+            let ticket = result.unwrap(std.codec.decode(codec, value))
+            let mut id = string.new()
+            string.push_u64(mut id, ticket.id)
+            let mut select = string.from("$_sel = ")
+            string.push(mut select, id)
+            let mut selected = string.from("$_sel == ")
+            string.push(mut selected, id)
+            datastar.attr(mut h, "class", "ticket")
+            datastar.attr(mut h, "data-ticket", id)
+            datastar.attr(mut h, "data-on:click", select)
+            datastar.attr(mut h, "data-class:selected", selected)
+            datastar.open(mut h, "strong")
+            datastar.text(mut h, "#")
+            datastar.text(mut h, id)
+            datastar.text(mut h, " ")
+            datastar.text(mut h, ticket.title)
+            datastar.close(mut h)
+            datastar.open(mut h, "span")
+            datastar.attr(mut h, "class", "tech")
+            if ticket.tech == 0u8 {
+                datastar.text(mut h, "unassigned")
+            } else {
+                datastar.text(mut h, role_name(ticket.tech))
+            }
+            datastar.close(mut h)
+            if list.len(string.as_bytes(ticket.note)) != 0 {
+                datastar.open(mut h, "p")
+                datastar.attr(mut h, "class", "note")
+                datastar.text(mut h, ticket.note)
+                datastar.close(mut h)
+            }
+            // Slot 0 is the dispatcher's list.
+            if slot == 0 {
+                button(mut h, "Assign tech-1", command("/assign", ticket.id, "&tech=1"))
+                button(mut h, "Assign tech-2", command("/assign", ticket.id, "&tech=2"))
+                button(mut h, "Delete", command("/delete", ticket.id, ""))
+            }
+        },
+    }
+}
+
+fn render(batch: runner.HttpRenderBatch, previous: Bytes) -> runner.HttpRendered {
+    datastar.render("board", 2, batch, previous, draw)
+}
+
+fn board_key() -> Bytes {
+    runner.client.entry_key(runner.client.query_as_entry(code.describe(board), board_slots()))
+}
+
+fn open_board(_req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
+    context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    runner.ctx.subscribe(context, board_key(), list.new())
+}
+
+fn say(text: String) -> Result[std.http.Outcome, std.http.HandlerError] {
+    let mut s = datastar.signals()
+    datastar.set_text(mut s, "_status", text)
+    Ok(Reply(datastar.reply(200u16, take s)?))
+}
+
+fn refusal(why: Refused) -> String {
+    match why {
+        NotDispatcher => "Only the dispatcher can do that.",
+        NoTicket => "That ticket was deleted.",
+        NotYours => "That ticket is not assigned to you.",
+        NoTech => "There is no such technician.",
+        Stored => "The board could not save that.",
+    }
+}
+
+// Runs one command under the request's Idempotency-Key and decodes its own result.
+fn run[A: codec, R: codec](req: std.http.Request, context: runner.Ctx, take key: Bytes, want: A) ->
+    Result[R, String] waits {
+    let Some(raw) = std.http.field(req, b"idempotency-key") else {
+        return Error("The command carries no Idempotency-Key.")
+    }
+    let Some((stream, p)) = runner.http_identity(raw) else {
+        return Error("The Idempotency-Key is malformed.")
+    }
+    let sent: std.codec.Codec[A] = std.codec.of()
+    let mut arg: Bytes = list.new()
+    if let Error(_) = std.codec.encode(sent, want, mut arg) {
+        return Error("The command is too large.")
+    }
+    let outcome = runner.ctx.call(context, runner.CallWant(key: take key, stream, p, arg: take arg,
+        deadline_ms: 2000u32))
+    let Returned(reply) = outcome else {
+        return Error("The command did not run. Try again.")
+    }
+    let returned: std.codec.Codec[Result[R, Refused]] = std.codec.of()
+    match std.codec.decode(returned, reply) {
+        Ok(Ok(value)) => Ok(take value),
+        Ok(Error(why)) => Error(refusal(why)),
+        Error(_) => Error("The command returned an unreadable result."),
+    }
+}
+
+fn ticket_id(req: std.http.Request) -> Option[u64] {
+    let Ok(Some(raw)) = std.http.query_param(req, "ticket") else {
+        return None
+    }
+    let mut id = 0u64
+    if list.len(string.as_bytes(raw)) == 0 || list.len(string.as_bytes(raw)) > 10 {
+        return None
+    }
+    for digit in string.as_bytes(raw) {
+        if !int.is_ascii_digit(digit) {
+            return None
+        }
+        id = id * 10 + int.widen(digit - b'0')
+    }
+    Some(id)
+}
+
+// Free text from a command's query. Datastar writes the query as a browser form does, so a
+// space arrives as `+` and every other reserved byte as a percent escape.
+fn form_text(req: std.http.Request, name: String) -> Option[String] {
+    let raw = std.http.query(req)
+    let want = string.as_bytes(name)
+    let n = list.len(want)
+    let mut at = 0u64
+    while at < list.len(raw) {
+        let mut end = at
+        while end < list.len(raw) && raw[end] != b'&' {
+            end += 1
+        }
+        if end - at > n && list.slice(raw, at, at + n) == want && raw[at + n] == b'=' {
+            let mut out: Bytes = list.new()
+            let mut i = at + n + 1
+            while i < end {
+                if raw[i] == b'+' {
+                    list.push(mut out, b' ')
+                    i += 1
+                } else if raw[i] == b'%' {
+                    if i + 2 >= end || std.hex.digit(raw[i + 1]) == 255 || std.hex.digit(raw[i +
+                        2]) == 255 {
+                        return None
+                    }
+                    list.push(mut out, std.hex.digit(raw[i + 1]) << 4 | std.hex.digit(raw[i + 2]))
+                    i += 3
+                } else {
+                    list.push(mut out, raw[i])
+                    i += 1
+                }
+            }
+            return match string.from_utf8(take out) {
+                Ok(take text) => Some(take text),
+                Error(_) => None,
+            }
+        }
+        at = end + 1
+    }
+    None
+}
+
+fn create_key() -> Bytes {
+    runner.client.entry_key(runner.client.transact_entry(code.describe(create)))
+}
+
+fn assign_key() -> Bytes {
+    runner.client.entry_key(runner.client.transact_entry(code.describe(assign)))
+}
+
+fn remove_key() -> Bytes {
+    runner.client.entry_key(runner.client.transact_entry(code.describe(remove)))
+}
+
+fn note_key() -> Bytes {
+    runner.client.entry_key(runner.client.transact_entry(code.describe(note)))
+}
+
+fn post_create(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
+    context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    let Some(take title) = form_text(req, "title") else {
+        return say("A ticket needs a title.")
+    }
+    if list.len(string.as_bytes(title)) == 0 {
+        return say("A ticket needs a title.")
+    }
+    let made: Result[u64, String] = run(req, context, create_key(), Create(title: take title))
+    match made {
+        Ok(id) => {
+            // Only the browser that sent the command has its title box cleared.
+            let mut s = datastar.signals()
+            datastar.set_text(mut s, "_title", "")
+            let mut text = string.from("Created ticket #")
+            string.push_u64(mut text, id)
+            datastar.set_text(mut s, "_status", text)
+            Ok(Reply(datastar.reply(200u16, take s)?))
+        },
+        Error(why) => say(why),
+    }
+}
+
+fn post_assign(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
+    context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    let Some(id) = ticket_id(req) else {
+        return say("Choose a ticket first.")
+    }
+    let tech = match std.http.query_param(req, "tech") {
+        Ok(Some(raw)) => if raw == "1" {
+            1u8
+        } else if raw == "2" {
+            2u8
+        } else {
+            0u8
+        },
+        _ => 0u8,
+    }
+    let done: Result[(), String] = run(req, context, assign_key(), Assign(id, tech))
+    match done {
+        Ok(_) => say("Assigned."),
+        Error(why) => say(why),
+    }
+}
+
+fn post_delete(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
+    context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    let Some(id) = ticket_id(req) else {
+        return say("Choose a ticket first.")
+    }
+    let done: Result[(), String] = run(req, context, remove_key(), Remove(id))
+    match done {
+        Ok(_) => say("Deleted."),
+        Error(why) => say(why),
+    }
+}
+
+fn post_note(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
+    context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    let Some(id) = ticket_id(req) else {
+        return say("Choose a ticket first.")
+    }
+    let Some(take text) = form_text(req, "text") else {
+        return say("The note is empty.")
+    }
+    let done: Result[(), String] = run(req, context, note_key(), Note(id, text: take text))
+    match done {
+        Ok(_) => {
+            // The draft is cleared only by the reply to the command that saved it.
+            let mut s = datastar.signals()
+            datastar.set_text(mut s, "_note", "")
+            datastar.set_text(mut s, "_status", "Note saved.")
+            Ok(Reply(datastar.reply(200u16, take s)?))
+        },
+        // A refused note leaves the draft where the technician typed it.
+        Error(why) => say(why),
+    }
+}
+
+fn command_route(path: String, handler: fn(std.http.Request, Region, mut std.http.Responder,
+    runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits, take key: Bytes) ->
+    runner.HttpHandlerRoute {
+    let mut calls: List[Bytes] = list.new()
+    list.push(mut calls, take key)
+    runner.HttpHandlerRoute(method: "POST", path: string.from(path), handler, calls: take calls,
+        reads: list.new(), subscriptions: list.new(), renderer: None, arg_max: 4096u64,
+        body_max: Some(4096u64), steps: None)
+}
+
+/// The bytes one board connection may hold: its image, staged Batches, the queued event and
+/// one render.
+pub const BOARD_ALLOWANCE: u64 = 1048576u64
+
+/// The managed routes. `allowance` is the board route's render allowance.
+pub fn routes(allowance: u64) -> List[runner.HttpHandlerRoute] {
+    let mut all: List[runner.HttpHandlerRoute] = list.new()
+    let mut subscriptions: List[Bytes] = list.new()
+    list.push(mut subscriptions, board_key())
+    list.push(mut all, runner.HttpHandlerRoute(method: "GET", path: "/board", handler: open_board,
+        calls: list.new(), reads: list.new(), subscriptions: take subscriptions, renderer: Some(
+        datastar.renderer("board", render, allowance, runner.DEFAULT_STEPS)), arg_max: 4096u64,
+        body_max: Some(0u64), steps: None))
+    list.push(mut all, command_route("/create", post_create, create_key()))
+    list.push(mut all, command_route("/assign", post_assign, assign_key()))
+    list.push(mut all, command_route("/delete", post_delete, remove_key()))
+    list.push(mut all, command_route("/note", post_note, note_key()))
+    take all
+}
+
+fn asset(body: Bytes, media: Bytes) -> Result[std.http.Outcome, std.http.HandlerError] {
+    let mut response = std.http.response(200u16, std.http.copy_bytes(body), false)?
+    std.http.header(mut response, b"Content-Type", std.http.copy_bytes(media))?
+    std.http.header(mut response, b"Cache-Control", b"no-store")?
+    Ok(Reply(take response))
+}
+
+fn get_page(_req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
+    _state: runner.HttpConnection[(), Tables]) -> Result[std.http.Outcome, std.http.HandlerError] {
+    asset(string.as_bytes(assets.PAGE), b"text/html; charset=utf-8")
+}
+
+fn get_datastar(_req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
+    _state: runner.HttpConnection[(), Tables]) -> Result[std.http.Outcome, std.http.HandlerError] {
+    asset(string.as_bytes(assets.DATASTAR), b"text/javascript; charset=utf-8")
+}
+
+fn mint(_seed: (), _h: Tables, _request: ()) -> Result[(), Capacity] {
+    Ok(())
+}
+
+fn http() -> std.http.Config {
+    std.http.Config(ingress: list.new(), sockets_max: 64u64, http_max: 64u64, upgrades_max: 0u64,
+        conns_max: 64u64, ip_sockets_max: 64u64, refuse_max: 8u64, refuse_ms: 1000u64,
+        inbox_cap: 16u64, head_max: 8192u64, fields_max: 64u64, pipeline_max: 8192u64,
+        body_inline: 16384u64, body_max: 4096u64, out_cap: 262144u64, handler_bytes: 2097152u64,
+        first_head_ms: 10000u64, idle_ms: 60000u64, head_ms: 10000u64, body_ms: 10000u64,
+        handler_ms: 10000u64, write_ms: 30000u64, drain_ms: 1000u64, linger_ms: 5u64,
+        drain_max: 65536u64, streams_max: 16u64, state_max: 524288u64, reads_max: 8u64,
+        heartbeat_ms: 5000u64, lease_ms: 60000u64)
+}
+
+/// The whole board as one Runner HTTP Place on `listener`, kept in memory.
+pub fn config(c: Clock, r: Random, tasks: Tasks, take listener: Listener, allowance: u64) ->
+    runner.HttpPlaceConfig[(), Tables, ()] {
+    let mut raw: std.router.Builder[runner.HttpConnection[(), Tables]] = std.router.builder()
+    result.unwrap(std.router.add(mut raw, "GET", "/", std.router.raw(get_page)))
+    result.unwrap(std.router.add(mut raw, "GET", "/datastar.js", std.router.raw(get_datastar)))
+    let grants = runner.HttpGrants(check: runner.wire(code.describe(bind), 8192u64,
+        runner.DEFAULT_STEPS), bind: runner.Mint(seed: (), mint: mint, mint_bytes: 8192u64,
+        mint_steps: runner.DEFAULT_STEPS), claim: None)
+    runner.HttpPlaceConfig(backing: Memory, options: store.writer_opening(Memory, 67108864u64,
+        store.default_settings()), selection: Reopen, place: code.describe(place),
+        schema: code.describe(schema), on_migrate: None, listener: take listener, raw: take raw,
+        managed: routes(allowance), http: http(), relay: runner.RelayConfig(http_max: 16u64,
+        sends_max: 16u64, positions_max: 16u64, arg_max: 4096u64), grants: Some(take grants),
+        triggers: None, clock: c, tasks, random: r, n_place: 4194304u64, n_publisher: 8388608u64,
+        n_server: 33554432u64, state_bytes: 4194304u64, request_bytes: 65536u64,
+        frame_bytes: 262144u64, stream_queue: 4u64)
+}
+
+/// Serves the board on `listener` until `stop` receives.
+pub fn operate(c: Clock, r: Random, tasks: Tasks, take listener: Listener, take stop: Receiver[
+    ()]) -> Result[(), runner.HttpPlaceError] waits {
+    runner.operate_http(config(c, r, tasks, take listener, BOARD_ALLOWANCE), take stop)
+}

@@ -1,0 +1,154 @@
+fn draw(part: datastar.Part, mut h: datastar.Html) {
+    let mut at = 0u64
+    match part {
+        Value(raw) => {
+            if list.len(raw) != 0 {
+                datastar.text(mut h, result.unwrap(std.codec.take_string(raw, mut at)))
+            }
+        },
+        Row(value, ..) => {
+            let title = result.unwrap(std.codec.take_string(value, mut at))
+            datastar.attr(mut h, "title", title)
+            datastar.open(mut h, "span")
+            datastar.text(mut h, title)
+            datastar.close(mut h)
+        },
+    }
+}
+
+fn counted(mut out: Bytes, raw: Bytes) {
+    let n: u32 = int.narrow(list.len(raw))
+    std.codec.put_u32(n, mut out)
+    list.append(mut out, raw)
+}
+
+fn text_value(s: String) -> Bytes {
+    let mut out: Bytes = list.new()
+    result.unwrap(std.codec.put_string(s, mut out))
+    take out
+}
+
+// One row of a Batch payload as Runner frames it: slot, the key behind its table prefix, and
+// a present value or a removal.
+fn push_row(mut out: Bytes, slot: u16, key: Bytes, value: Option[String]) {
+    std.codec.put_u16(slot, mut out)
+    let mut full: Bytes = list.new()
+    list.append(mut full, b"\x00\x00\x00")
+    let table: u8 = int.narrow(slot)
+    list.push(mut full, table + 1u8)
+    list.append(mut full, key)
+    counted(mut out, full)
+    match value {
+        Some(s) => {
+            std.codec.put_tag(1u32, mut out)
+            counted(mut out, text_value(s))
+        },
+        None => std.codec.put_tag(0u32, mut out),
+    }
+}
+
+fn rows_of(count: u32, body: Bytes) -> Bytes {
+    let mut out: Bytes = list.new()
+    std.codec.put_u32(count, mut out)
+    list.append(mut out, body)
+    take out
+}
+
+fn rendered(complete: bool, value: Bytes, rows: Bytes, previous: Bytes) -> runner.HttpRendered {
+    datastar.render("t", 2, runner.HttpRenderBatch(version: 1, complete, value: list.slice(value, 0,
+        list.len(value)), rows: list.slice(rows, 0, list.len(rows))), previous, draw)
+}
+
+const EMPTY: String = "<main><div id=\"t\"></div></main>"
+
+@test
+fn row_data_is_escaped_in_text_and_attributes() -> Result[(), ()] {
+    let hostile = "<b a=\"1\" c='2'>&amp;\r\n\0</b>"
+    let mut body: Bytes = list.new()
+    push_row(mut body, 0u16, b"k", Some(hostile))
+    let got = rendered(true, text_value("a<b"), rows_of(1u32, body), b"")
+    // Hand-written from the HTML standard's "escaping a string" for attribute mode plus the
+    // text-mode pair, with ' and the line breaks as numeric references and U+0000 replaced.
+    let safe = b"&lt;b a=&quot;1&quot; c=&#39;2&#39;&gt;&amp;amp;&#13;&#10;\xef\xbf\xbd&lt;/b&gt;"
+    let mut want: Bytes = list.new()
+    list.append(mut want, b"event: datastar-patch-elements\ndata: elements <div id=\"t\">")
+    list.append(mut want, b"<div id=\"t-value\">a&lt;b</div><div id=\"t-0\">")
+    list.append(mut want, b"<div id=\"t-0-6b\" title=\"")
+    list.append(mut want, safe)
+    list.append(mut want, b"\"><span>")
+    list.append(mut want, safe)
+    list.append(mut want, b"</span></div></div><div id=\"t-1\"></div></div>\n\n")
+    if got.event != want {
+        fail(result.unwrap(string.from_utf8(std.http.copy_bytes(got.event))))
+    }
+    Ok(())
+}
+
+@test
+fn signal_text_cannot_leave_its_json_string() -> Result[(), ()] {
+    let mut s = datastar.signals()
+    datastar.set_text(mut s, "note", "</script>\"\\\n&")
+    datastar.set_bool(mut s, "sent", true)
+    datastar.set_u64(mut s, "ticket", 7)
+    let got = datastar.patch_signals(take s)
+    let want =
+        b"event: datastar-patch-signals\ndata: signals {\"note\":\"\\u003c/script\\u003e\\u0022\\u005c\\u000a\\u0026\",\"sent\":true,\"ticket\":7}\n\n"
+    if got != want {
+        fail(result.unwrap(string.from_utf8(take got)))
+    }
+    Ok(())
+}
+
+@test
+fn deltas_fold_to_the_document_of_a_fresh_complete() -> Result[(), ()] {
+    let mut first: Bytes = list.new()
+    push_row(mut first, 0u16, b"b", Some("B"))
+    push_row(mut first, 0u16, b"d", Some("D"))
+    push_row(mut first, 1u16, b"x", Some("X"))
+    let one = rendered(true, text_value("v1"), rows_of(3u32, first), b"")
+    let mut doc = dom.apply(string.as_bytes(EMPTY), one.event)
+    // Inserts arrive out of key order: at the end, the front and the middle of slot 0. One
+    // row changes. The value is elided.
+    let mut second: Bytes = list.new()
+    push_row(mut second, 0u16, b"e", Some("E"))
+    push_row(mut second, 0u16, b"a", Some("A"))
+    push_row(mut second, 0u16, b"c", Some("C"))
+    push_row(mut second, 0u16, b"d", Some("D2"))
+    let two = rendered(false, b"", rows_of(4u32, second), one.image)
+    doc = dom.apply(doc, two.event)
+    // Deletes of a first row, of a slot's only row and of a row this connection never held,
+    // an insert into the slot the same Batch emptied, and a new value.
+    let mut third: Bytes = list.new()
+    push_row(mut third, 0u16, b"a", None)
+    push_row(mut third, 0u16, b"z", None)
+    push_row(mut third, 1u16, b"x", None)
+    push_row(mut third, 1u16, b"w", Some("W"))
+    push_row(mut third, 0u16, b"b", None)
+    let three = rendered(false, text_value("v3"), rows_of(5u32, third), two.image)
+    doc = dom.apply(doc, three.event)
+    let want =
+        b"<main><div id=\"t\"><div id=\"t-value\">v3</div><div id=\"t-0\"><div id=\"t-0-63\" title=\"C\"><span>C</span></div><div id=\"t-0-64\" title=\"D2\"><span>D2</span></div><div id=\"t-0-65\" title=\"E\"><span>E</span></div></div><div id=\"t-1\"><div id=\"t-1-77\" title=\"W\"><span>W</span></div></div></div></main>"
+    if doc != want {
+        fail(result.unwrap(string.from_utf8(take doc)))
+    }
+    // A complete may list its rows in any order. The document is in key order all the same.
+    let mut last: Bytes = list.new()
+    push_row(mut last, 0u16, b"e", Some("E"))
+    push_row(mut last, 1u16, b"w", Some("W"))
+    push_row(mut last, 0u16, b"c", Some("C"))
+    push_row(mut last, 0u16, b"d", Some("D2"))
+    let fresh = rendered(true, text_value("v3"), rows_of(4u32, last), b"")
+    if dom.apply(string.as_bytes(EMPTY), fresh.event) != want {
+        fail("a fresh complete of the same rows draws a different document")
+    }
+    // The image a delta leaves must serve the next delta as a complete's image would.
+    let mut next: Bytes = list.new()
+    push_row(mut next, 0u16, b"d", None)
+    push_row(mut next, 0u16, b"cc", Some("CC"))
+    let after_fold = rendered(false, b"", rows_of(2u32, next), three.image)
+    let after_fresh = rendered(false, b"", rows_of(2u32, next), fresh.image)
+    if after_fold.event != after_fresh.event {
+        fail("a folded image and a fresh image place the next delta differently")
+    }
+    Ok(())
+}

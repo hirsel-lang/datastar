@@ -1,17 +1,21 @@
-fn draw(part: datastar.Part, mut h: datastar.Html) {
+fn draw(part: datastar.Part, mut el: datastar.Element) {
     let mut at = 0u64
     match part {
         Value(raw) => {
             if list.len(raw) != 0 {
-                datastar.text(mut h, result.unwrap(std.codec.take_string(raw, mut at)))
+                let shown = result.unwrap(std.codec.take_string(raw, mut at))
+                datastar.div(mut el, html.plain, scoped fn(mut c: html.Writer) {
+                    html.text(mut c, shown)
+                })
             }
         },
         Row(value, ..) => {
             let title = result.unwrap(std.codec.take_string(value, mut at))
-            datastar.attr(mut h, "title", title)
-            datastar.open(mut h, "span")
-            datastar.text(mut h, title)
-            datastar.close(mut h)
+            datastar.div(mut el, scoped fn(mut a: html.Attrs) {
+                html.attr(mut a, Title, title)
+            }, scoped fn(mut c: html.Writer) {
+                html.span_text(mut c, html.plain, title)
+            })
         },
     }
 }
@@ -71,29 +75,6 @@ fn rendered(complete: bool, encoded: Option[Bytes], rows: Bytes, previous: Bytes
 }
 
 const EMPTY: String = "<main><div id=\"t\"></div></main>"
-
-@test
-fn row_data_is_escaped_in_text_and_attributes() -> Result[(), ()] {
-    let hostile = "<b a=\"1\" c='2'>&amp;\r\n\0</b>"
-    let mut body: Bytes = list.new()
-    push_row(mut body, 0u16, b"k", Some(hostile))
-    let got = rendered(true, Some(text_value("a<b")), rows_of(1u32, body), b"")
-    // Hand-written from the HTML standard's "escaping a string" for attribute mode plus the
-    // text-mode pair, with ' and the line breaks as numeric references and U+0000 replaced.
-    let safe = b"&lt;b a=&quot;1&quot; c=&#39;2&#39;&gt;&amp;amp;&#13;&#10;\xef\xbf\xbd&lt;/b&gt;"
-    let mut want: Bytes = list.new()
-    list.append(mut want, b"event: datastar-patch-elements\ndata: elements <div id=\"t\">")
-    list.append(mut want, b"<div id=\"t-value\">a&lt;b</div><div id=\"t-0\">")
-    list.append(mut want, b"<div id=\"t-0-6b\" title=\"")
-    list.append(mut want, safe)
-    list.append(mut want, b"\"><span>")
-    list.append(mut want, safe)
-    list.append(mut want, b"</span></div></div><div id=\"t-1\"></div></div>\n\n")
-    if got.event != want {
-        fail(result.unwrap(string.from_utf8(std.http.copy_bytes(got.event))))
-    }
-    Ok(())
-}
 
 @test
 fn signal_text_cannot_leave_its_json_string() -> Result[(), ()] {

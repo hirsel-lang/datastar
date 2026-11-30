@@ -273,25 +273,30 @@ pub fn place(mut r: runner.Registry[(), Tables]) -> Result[(), runner.RegisterEr
         steps: runner.DEFAULT_STEPS))
 }
 
-fn button(mut h: datastar.Html, label: String, action: String) {
-    datastar.open(mut h, "button")
-    datastar.attr(mut h, "type", "button")
-    datastar.attr(mut h, "data-on:click__stop", action)
-    datastar.text(mut h, label)
-    datastar.close(mut h)
+const TICKET: html.Name = option.unwrap(html.name("ticket"))
+
+const CLICK: html.Name = option.unwrap(html.name("click"))
+
+const CLICK_STOP: html.Name = option.unwrap(html.name("click__stop"))
+
+const SELECTED: html.Name = option.unwrap(html.name("selected"))
+
+// A button that posts `path?ticket=<id><rest>` as a command.
+fn button(mut h: html.Writer, label: String, path: FrozenBytes, id: u64, rest: FrozenBytes) {
+    html.button_text(mut h, scoped fn(mut a: html.Attrs) {
+        html.button_type(mut a, Button)
+        html.on(mut a, CLICK_STOP, scoped fn(mut e: html.Expr) {
+            html.js(mut e, b"@post('")
+            html.js(mut e, path)
+            html.js(mut e, b"?ticket=")
+            html.js_u64(mut e, id)
+            html.js(mut e, rest)
+            html.js(mut e, b"', command())")
+        })
+    }, label)
 }
 
-fn command(path: String, id: u64, rest: String) -> String {
-    let mut action = string.from("@post('")
-    string.push(mut action, path)
-    string.push(mut action, "?ticket=")
-    string.push_u64(mut action, id)
-    string.push(mut action, rest)
-    string.push(mut action, "', command())")
-    take action
-}
-
-fn draw(part: datastar.Part, mut h: datastar.Html) {
+fn draw(part: datastar.Part, mut el: datastar.Element) {
     match part {
         Value(raw) => {
             if list.len(raw) == 0 {
@@ -299,49 +304,55 @@ fn draw(part: datastar.Part, mut h: datastar.Html) {
             }
             let codec: std.codec.Codec[Viewer] = std.codec.of()
             let viewer = result.unwrap(std.codec.decode(codec, raw))
-            datastar.attr(mut h, "class", "viewer")
-            datastar.text(mut h, "Signed in as ")
-            datastar.text(mut h, viewer.role)
+            datastar.div(mut el, scoped fn(mut a: html.Attrs) {
+                html.class(mut a, "viewer")
+            }, scoped fn(mut c: html.Writer) {
+                html.text(mut c, "Signed in as ")
+                html.text(mut c, viewer.role)
+            })
         },
         Row(slot, value, ..) => {
             let codec: std.codec.Codec[Ticket] = std.codec.of()
             let ticket = result.unwrap(std.codec.decode(codec, value))
-            let mut id = string.new()
-            string.push_u64(mut id, ticket.id)
-            let mut select = string.from("$_sel = ")
-            string.push(mut select, id)
-            let mut selected = string.from("$_sel == ")
-            string.push(mut selected, id)
-            datastar.attr(mut h, "class", "ticket")
-            datastar.attr(mut h, "data-ticket", id)
-            datastar.attr(mut h, "data-on:click", select)
-            datastar.attr(mut h, "data-class:selected", selected)
-            datastar.open(mut h, "strong")
-            datastar.text(mut h, "#")
-            datastar.text(mut h, id)
-            datastar.text(mut h, " ")
-            datastar.text(mut h, ticket.title)
-            datastar.close(mut h)
-            datastar.open(mut h, "span")
-            datastar.attr(mut h, "class", "tech")
-            if ticket.tech == 0u8 {
-                datastar.text(mut h, "unassigned")
-            } else {
-                datastar.text(mut h, role_name(ticket.tech))
-            }
-            datastar.close(mut h)
-            if list.len(string.as_bytes(ticket.note)) != 0 {
-                datastar.open(mut h, "p")
-                datastar.attr(mut h, "class", "note")
-                datastar.text(mut h, ticket.note)
-                datastar.close(mut h)
-            }
-            // Slot 0 is the dispatcher's list.
-            if slot == 0 {
-                button(mut h, "Assign tech-1", command("/assign", ticket.id, "&tech=1"))
-                button(mut h, "Assign tech-2", command("/assign", ticket.id, "&tech=2"))
-                button(mut h, "Delete", command("/delete", ticket.id, ""))
-            }
+            datastar.div(mut el, scoped fn(mut a: html.Attrs) {
+                html.class(mut a, "ticket")
+                html.data_u64(mut a, TICKET, ticket.id)
+                html.on(mut a, CLICK, scoped fn(mut e: html.Expr) {
+                    html.js(mut e, b"$_sel = ")
+                    html.js_u64(mut e, ticket.id)
+                })
+                html.ds_key(mut a, Class, SELECTED, scoped fn(mut e: html.Expr) {
+                    html.js(mut e, b"$_sel == ")
+                    html.js_u64(mut e, ticket.id)
+                })
+            }, scoped fn(mut c: html.Writer) {
+                html.strong(mut c, html.plain, scoped fn(mut t: html.Writer) {
+                    html.text(mut t, "#")
+                    html.text_u64(mut t, ticket.id)
+                    html.text(mut t, " ")
+                    html.text(mut t, ticket.title)
+                })
+                html.span(mut c, scoped fn(mut a: html.Attrs) {
+                    html.class(mut a, "tech")
+                }, scoped fn(mut t: html.Writer) {
+                    if ticket.tech == 0u8 {
+                        html.text(mut t, "unassigned")
+                    } else {
+                        html.text(mut t, role_name(ticket.tech))
+                    }
+                })
+                if list.len(string.as_bytes(ticket.note)) != 0 {
+                    html.p_text(mut c, scoped fn(mut a: html.Attrs) {
+                        html.class(mut a, "note")
+                    }, ticket.note)
+                }
+                // Slot 0 is the dispatcher's list.
+                if slot == 0 {
+                    button(mut c, "Assign tech-1", b"/assign", ticket.id, b"&tech=1")
+                    button(mut c, "Assign tech-2", b"/assign", ticket.id, b"&tech=2")
+                    button(mut c, "Delete", b"/delete", ticket.id, b"")
+                }
+            })
         },
     }
 }

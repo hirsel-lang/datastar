@@ -7,7 +7,10 @@ pkg_v1.Package(
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         ("store", Toolchain(package: "store", major: 1, authority: [])),
         ("runner", Toolchain(package: "runner", major: 1, authority: [])),
-        ("datastar", Published(package: "hirsel.ai/datastar", major: 1,
+        ("html", Published(package: "hirsel.ai/html", major: 1,
+            root: "sha256:cf19c84f2b7f2cbc20187474819de6a4fe2ea1d39ddbe5d3776547a02d08c7ae",
+            locator: Registry("https://pkg.hirsel.ai"), authority: [])),
+        ("datastar", Published(package: "hirsel.ai/datastar", major: 2,
             root: "@DATASTAR_ROOT@", locator: Archive("datastar.hpkg"), authority: [])),
     ],
     tests: Some(Tests(

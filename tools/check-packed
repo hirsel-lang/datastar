@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Packs this checkout, runs the dispatch board's served laws against the archive and fails if
-# the package gains authority or a dependency beyond std, store and runner.
+# the package gains authority or a dependency beyond html, std, store and runner.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 example="$root/examples/dispatch"
 "$root/tools/prepare-example"
 hirsel test "$example" --locked --rerun --test-timeout 300
 graph=$(grep -E '^(id|source) = ' "$example/hirsel.lock" | paste -d' ' - - | sort)
-wanted='id = "hirsel.ai/datastar@1" source = "archive:datastar.hpkg"
+wanted='id = "hirsel.ai/datastar@2" source = "archive:datastar.hpkg"
+id = "hirsel.ai/html@1" source = "registry:https://pkg.hirsel.ai"
 id = "local/dispatch@1" source = "member:."
 id = "runner@1" source = "toolchain"
 id = "std@1" source = "toolchain"

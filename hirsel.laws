@@ -1,4 +1,0 @@
-hirsel.laws 1
-hirsel.ai/datastar@1/render_laws/deltas_fold_to_the_document_of_a_fresh_complete src=d1f0733ca8f4f09d sig=4ef763fc1ffae17b run=c2c0c6612d4cbb79 bug=- oracle=- rows=pending
-hirsel.ai/datastar@1/render_laws/row_data_is_escaped_in_text_and_attributes src=24ac3e723c6b9f29 sig=1e42ca4c8b285380 run=c2c0c6612d4cbb79 bug=- oracle=- rows=pending
-hirsel.ai/datastar@1/render_laws/signal_text_cannot_leave_its_json_string src=c31ca046c9f1ad86 sig=c9f472c515d258a9 run=c2c0c6612d4cbb79 bug=- oracle=- rows=-

@@ -6,12 +6,13 @@ application in [examples/dispatch](examples/dispatch).
 
 ## Rules
 
-- **The package owns escaping.** `Html` has no way to append raw bytes. Do not
-  add one, and do not add a public function that takes markup.
+- **Markup is `hirsel.ai/html`'s.** `datastar.div` is the only way a part draws,
+  and it hands the caller html's typed writers. Do not add a raw entry, a public
+  function that takes markup, or a `String` that becomes an expression.
 - **Signals answer commands.** Do not send `datastar-patch-signals` on a
   subscription.
-- **The dependency graph is `std`, `store` and `runner`.** `tools/check-packed`
-  fails on any other package. No client kernel, no generated client.
+- **The dependency graph is `hirsel.ai/html`, `std`, `store` and `runner`.**
+  `tools/check-packed` fails on any other package. No client kernel, no generated client.
 - **The image holds slots and keys only.** A row's value is never kept per
   connection.
 - **No compatibility code.** Change the event shape or the image format
@@ -25,7 +26,6 @@ application in [examples/dispatch](examples/dispatch).
 ```sh
 hirsel fmt .
 hirsel test . --locked --test-timeout 300
-hirsel laws check .
 tools/check-packed
 ```
 
@@ -42,7 +42,8 @@ PLAYWRIGHT=/path/to/project/with/playwright-core node examples/dispatch/evidence
 
 ## Laws
 
-A law is worth the real bug it alone catches. Expected bytes are written by
+A law is worth the real bug it alone catches. Escaping is proved by html's laws;
+do not copy them here. Expected bytes are written by
 hand from the HTML standard or the Datastar SSE reference, never pasted from a
 run. Documents are compared through [laws/dom.hirsel](laws/dom.hirsel), the one
 reference DOM model, so add a case to an existing law before writing a new one.

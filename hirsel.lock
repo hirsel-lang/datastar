@@ -2,10 +2,17 @@
 version = 2
 
 [[package]]
-id = "hirsel.ai/datastar@1"
-version = "1.0.0"
+id = "hirsel.ai/datastar@2"
+version = "2.0.0"
 source = "member:."
-edges = ["runner@1", "std@1"]
+edges = ["hirsel.ai/html@1", "runner@1", "std@1"]
+
+[[package]]
+id = "hirsel.ai/html@1"
+version = "1.0.0"
+root = "sha256:cf19c84f2b7f2cbc20187474819de6a4fe2ea1d39ddbe5d3776547a02d08c7ae"
+source = "registry:https://pkg.hirsel.ai"
+edges = ["std@1"]
 
 [[package]]
 id = "runner@1"

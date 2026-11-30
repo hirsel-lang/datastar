@@ -5,7 +5,7 @@ Server-rendered live HTML for Hirsel: a renderer that turns any Place query into
 
 The server owns the state, the browser keeps a DOM, and no client kernel runs in
 the page. A page built this way needs the Datastar script and nothing else from
-Hirsel. Its dependency graph is `std`, `store` and `runner`.
+Hirsel. Its dependency graph is `hirsel.ai/html`, `std`, `store` and `runner`.
 
 ## What it does
 
@@ -34,10 +34,13 @@ answer. It sends:
   never travel on the subscription, so another caller's write cannot clear this
   browser's draft.
 
-Escaping belongs to the package. You never write markup: `datastar.Html` takes
-element and attribute names, which are checked, and attribute values and text,
-which are escaped. There is no raw entry. `script`, `style`, `template` and
-similar elements are refused, as is an `id` on a row's root.
+Markup comes from [`hirsel.ai/html`](https://github.com/hirsel-lang/html). Your
+`draw` function writes each part's element with `datastar.div`, which opens a
+`div` with the id the package derives and hands you html's attribute list and
+content writer. html balances tags by construction, escapes each value for its
+context by type, and builds Datastar expressions from static code and typed
+values. A part `draw` leaves alone is an empty element that keeps its id. html
+writes no CR or LF, so every fragment is one SSE `data:` line.
 
 Runner enforces the route's allowance. A render that exceeds it is refused
 before headers with `503 {"refused":"reset"}` on the first image, or ends the
@@ -45,17 +48,40 @@ stream on a later one, and the browser's reconnect starts from a complete.
 
 ## Example
 
+A board row: a ticket with a click handler, a selected class and its title.
+
 ```hirsel
-fn draw(part: datastar.Part, mut h: datastar.Html) {
+const TICKET: html.Name = option.unwrap(html.name("ticket"))
+
+const CLICK: html.Name = option.unwrap(html.name("click"))
+
+const SELECTED: html.Name = option.unwrap(html.name("selected"))
+
+fn draw(part: datastar.Part, mut el: datastar.Element) {
     match part {
         Value(_) => {},
         Row(value, ..) => {
             let codec: std.codec.Codec[Ticket] = std.codec.of()
             let ticket = result.unwrap(std.codec.decode(codec, value))
-            datastar.attr(mut h, "class", "ticket")
-            datastar.open(mut h, "strong")
-            datastar.text(mut h, ticket.title)
-            datastar.close(mut h)
+            datastar.div(mut el, scoped fn(mut a: html.Attrs) {
+                html.class(mut a, "ticket")
+                html.data_u64(mut a, TICKET, ticket.id)
+                html.on(mut a, CLICK, scoped fn(mut e: html.Expr) {
+                    html.js(mut e, b"$_sel = ")
+                    html.js_u64(mut e, ticket.id)
+                })
+                html.ds_key(mut a, Class, SELECTED, scoped fn(mut e: html.Expr) {
+                    html.js(mut e, b"$_sel == ")
+                    html.js_u64(mut e, ticket.id)
+                })
+            }, scoped fn(mut c: html.Writer) {
+                html.strong(mut c, html.plain, scoped fn(mut t: html.Writer) {
+                    html.text(mut t, "#")
+                    html.text_u64(mut t, ticket.id)
+                    html.text(mut t, " ")
+                    html.text(mut t, ticket.title)
+                })
+            })
         },
     }
 }
@@ -66,6 +92,12 @@ fn render(batch: runner.HttpRenderBatch, previous: Bytes) -> runner.HttpRendered
 
 // In the managed route for GET /board:
 //   renderer: Some(datastar.renderer("board", render, 1048576, runner.DEFAULT_STEPS))
+```
+
+Ticket 17 titled `Fix <login>` becomes one line of the event:
+
+```html
+<div id="board-0-{hex of the key}" class="ticket" data-ticket="17" data-on:click="$_sel = 17" data-class:selected="$_sel == 17"><strong>#17 Fix &lt;login&gt;</strong></div>
 ```
 
 The page holds the region and opens the stream:
@@ -116,14 +148,15 @@ It shows the parts an application has to get right:
 `hirsel test . --locked --test-timeout 300` runs the package laws in
 [laws/render.hirsel](laws/render.hirsel):
 
-- Escaping, against bytes written by hand from the HTML standard: row data in
-  text and in attributes, and signal text inside its JSON string.
+- Signal text stays inside its JSON string, against bytes written by hand from
+  the Datastar SSE reference.
 - Folding: a complete followed by deltas (inserts out of key order, changes,
   deletes, a delete of a row never held) produces the same document as a fresh
   complete of the final rows, and leaves an image that places the next delta
   the same way.
 
-Documents are computed by one reference DOM model,
+Escaping is html's and is proved by html's laws. Documents are computed by one
+reference DOM model,
 [laws/dom.hirsel](laws/dom.hirsel), which reads only the wire.
 
 `tools/check-packed` packs the checkout and runs the laws that need a served

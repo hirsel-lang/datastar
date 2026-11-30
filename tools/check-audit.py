@@ -5,9 +5,10 @@ with open(sys.argv[1], encoding="utf-8") as source:
     card = json.load(source)
 
 packages = card["packages"]
-if len(packages) != 1 or packages[0]["id"] != "hirsel.ai/datastar@1":
+datastar = [p for p in packages if p["id"] == "hirsel.ai/datastar@2"]
+if len(datastar) != 1:
     raise SystemExit("expected one packed datastar binding")
-package = packages[0]["card"]
+package = datastar[0]["card"]
 if not package["reached"]:
     raise SystemExit("no datastar exports were reached by the dispatch board")
 for export, reach in package["reached"].items():

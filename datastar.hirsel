@@ -1,9 +1,9 @@
-/// Markup under construction. Bytes enter only as element and attribute names, which are
-/// checked, or as attribute values and text, which are escaped. There is no raw entry.
-pub opaque type Html {
+/// The element of one part under construction. `div` writes it; a part `draw` leaves alone
+/// is an empty `div` that carries only its id.
+pub opaque type Element {
     out: Bytes,
-    names: List[String],
-    tag: bool,
+    id: html.Id,
+    drawn: bool,
 }
 
 /// One part of a query answer to draw. `Value` is the query's codec value. `Row` is one
@@ -13,126 +13,6 @@ pub scoped type Part = Value(View[Bytes]) | Row(slot: u64, key: View[Bytes], val
 const PATCH: String = "event: datastar-patch-elements\n"
 
 const ELEMENTS: String = "data: elements "
-
-fn name_byte(c: u8, first: bool) -> bool {
-    if (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') {
-        return true
-    }
-    !first && (int.is_ascii_digit(c) || c == b'-' || c == b'_' || c == b'.' || c == b':')
-}
-
-fn checked_name(name: String) {
-    let raw = string.as_bytes(name)
-    if list.len(raw) == 0 {
-        fail("datastar: an element or attribute name is empty")
-    }
-    for i in 0u64 .. list.len(raw) {
-        if !name_byte(raw[i], i == 0) {
-            fail("datastar: an element or attribute name holds a byte outside [A-Za-z0-9_.:-]")
-        }
-    }
-}
-
-fn void_element(name: String) -> bool {
-    name == "area" || name == "base" || name == "br" || name == "col" || name == "embed" || name ==
-        "hr" || name == "img" || name == "input" || name == "link" || name == "meta" || name ==
-        "source" || name == "track" || name == "wbr"
-}
-
-/// script and style hold raw text, which no escaping makes safe. template content is inert.
-fn refused_element(name: String) -> bool {
-    let lower = std.string.to_lower(name)
-    lower == "script" || lower == "style" || lower == "template" || lower == "plaintext" || lower ==
-        "xmp" || lower == "iframe" || lower == "noscript" || lower == "noembed" || lower ==
-        "noframes"
-}
-
-/// Appends `s` escaped for HTML text and for a double-quoted attribute value.
-/// The five specials become character references. CR and LF become `&#13;` and `&#10;`, so
-/// escaped data never ends an SSE line. U+0000 becomes U+FFFD.
-pub fn escape(mut out: Bytes, s: String) {
-    for c in string.as_bytes(s) {
-        if c == b'&' {
-            list.append(mut out, b"&amp;")
-        } else if c == b'<' {
-            list.append(mut out, b"&lt;")
-        } else if c == b'>' {
-            list.append(mut out, b"&gt;")
-        } else if c == b'"' {
-            list.append(mut out, b"&quot;")
-        } else if c == b'\'' {
-            list.append(mut out, b"&#39;")
-        } else if c == b'\n' {
-            list.append(mut out, b"&#10;")
-        } else if c == b'\r' {
-            list.append(mut out, b"&#13;")
-        } else if c == 0u8 {
-            list.append(mut out, b"\xef\xbf\xbd")
-        } else {
-            list.push(mut out, c)
-        }
-    }
-}
-
-fn settle(mut h: Html) {
-    if h.tag {
-        list.push(mut h.out, b'>')
-        h.tag = false
-    }
-}
-
-/// Starts an element. Attributes may follow until the first text, child or close.
-pub fn open(mut h: Html, name: String) {
-    checked_name(name)
-    if refused_element(name) {
-        fail("datastar: script, style, template and other raw-text elements are refused")
-    }
-    settle(mut h)
-    list.push(mut h.out, b'<')
-    list.append(mut h.out, string.as_bytes(name))
-    list.push(mut h.names, string.from(name))
-    h.tag = true
-}
-
-/// Adds `name="value"` to the element just opened. The row's own `id` is the package's.
-pub fn attr(mut h: Html, name: String, value: String) {
-    checked_name(name)
-    if !h.tag {
-        fail("datastar: an attribute must follow open, before text or a child")
-    }
-    if list.len(h.names) == 1 && std.string.to_lower(name) == "id" {
-        fail("datastar: the id of a row or value element is derived from its key")
-    }
-    list.push(mut h.out, b' ')
-    list.append(mut h.out, string.as_bytes(name))
-    list.append(mut h.out, b"=\"")
-    escape(mut h.out, value)
-    list.push(mut h.out, b'"')
-}
-
-/// Adds escaped text to the open element.
-pub fn text(mut h: Html, s: String) {
-    settle(mut h)
-    escape(mut h.out, s)
-}
-
-/// Ends the innermost element the caller opened.
-pub fn close(mut h: Html) {
-    if list.len(h.names) <= 1 {
-        fail("datastar: close without a matching open")
-    }
-    shut(mut h)
-}
-
-fn shut(mut h: Html) {
-    settle(mut h)
-    let name = option.unwrap(list.pop(mut h.names))
-    if !void_element(name) {
-        list.append(mut h.out, b"</")
-        list.append(mut h.out, string.as_bytes(name))
-        list.push(mut h.out, b'>')
-    }
-}
 
 fn checked_region(id: String) {
     let raw = string.as_bytes(id)
@@ -173,24 +53,61 @@ pub fn row_id(id: String, slot: u64, key: Bytes) -> String {
     result.unwrap(string.from_utf8(take out))
 }
 
+fn value_id(id: String) -> String {
+    let mut out = string.from(id)
+    string.push(mut out, "-value")
+    take out
+}
+
 fn push_row_id(mut out: Bytes, id: String, slot: u64, key: Bytes) {
     push_list_id(mut out, id, slot)
     list.push(mut out, b'-')
     push_hex(mut out, key)
 }
 
-fn draw_part(mut out: Bytes, element_id: Bytes, part: Part, draw: scoped fn(Part, mut Html)) {
-    let mut names: List[String] = list.new()
-    list.push(mut names, "div")
-    let mut h = Html(out: replace(mut out, list.new()), names: take names, tag: true)
-    list.append(mut h.out, b"<div id=\"")
-    list.append(mut h.out, element_id)
-    list.push(mut h.out, b'"')
-    draw(part, mut h)
-    while list.len(h.names) != 0 {
-        shut(mut h)
+fn refusal(why: html.Error) -> String {
+    match why {
+        Expression => "datastar: html refused a Datastar expression",
+        Style => "datastar: html refused a style",
+        Script => "datastar: html refused a script or style body",
+        DataName => "datastar: html refused a data- name Datastar reads as a plugin",
+        UrlPart => "datastar: html refused a URL part",
     }
-    out = replace(mut h.out, list.new())
+}
+
+/// Writes the part's element: a `div` with the id the package derives from the part,
+/// followed by the attributes `attrs` writes, holding what `children` writes. Fails when
+/// called twice for one part or when html refuses a call inside.
+pub fn div(mut el: Element, attrs: scoped fn(mut html.Attrs), children: scoped fn(
+    mut html.Writer)) {
+    if el.drawn {
+        fail("datastar: a part draws one element")
+    }
+    el.drawn = true
+    let mut out = replace(mut el.out, list.new())
+    let drawn = html.render(mut out, scoped fn(mut h: html.Writer) {
+        html.div(mut h, scoped fn(mut a: html.Attrs) {
+            html.set_id(mut a, el.id)
+            attrs(mut a)
+        }, children)
+    })
+    el.out = take out
+    if let Error(why) = drawn {
+        fail(refusal(why))
+    }
+}
+
+fn draw_part(mut out: Bytes, take element_id: String, part: Part, draw: scoped fn(Part,
+    mut Element)) {
+    let Some(take id) = html.id(take element_id) else {
+        fail("datastar: a derived element id is not an HTML id")
+    }
+    let mut el = Element(out: replace(mut out, list.new()), id: take id, drawn: false)
+    draw(part, mut el)
+    if !el.drawn {
+        div(mut el, html.plain, html.empty)
+    }
+    out = replace(mut el.out, list.new())
 }
 
 // The image is this connection's present rows in (slot, key) order. An entry is the slot as a
@@ -261,7 +178,7 @@ fn push_selector(mut out: Bytes, mode: String, target: Bytes) {
 }
 
 fn complete(id: String, slots: u64, batch: runner.HttpRenderBatch, draw: scoped fn(Part,
-    mut Html)) -> runner.HttpRendered {
+    mut Element)) -> runner.HttpRendered {
     let Some(query_value) = batch.value else {
         fail("datastar: a complete Batch must carry its value")
     }
@@ -282,10 +199,9 @@ fn complete(id: String, slots: u64, batch: runner.HttpRenderBatch, draw: scoped 
             fail("datastar: a complete Batch repeats a row key")
         }
         insert_entry(mut image, place.at, row.slot, row.key)
-        let mut element_id: Bytes = list.new()
-        push_row_id(mut element_id, id, row.slot, row.key)
         let start = list.len(drawn)
-        draw_part(mut drawn, element_id, Row(slot: row.slot, key: row.key, value), draw)
+        draw_part(mut drawn, row_id(id, row.slot, row.key), Row(slot: row.slot, key: row.key,
+            value), draw)
         list.push(mut spans, (start, list.len(drawn)))
         let mut i = list.len(spans) - 1
         while i > place.index {
@@ -299,9 +215,7 @@ fn complete(id: String, slots: u64, batch: runner.HttpRenderBatch, draw: scoped 
     list.append(mut event, b"<div id=\"")
     list.append(mut event, string.as_bytes(id))
     list.append(mut event, b"\">")
-    let mut value_id: Bytes = std.http.copy_bytes(string.as_bytes(id))
-    list.append(mut value_id, b"-value")
-    draw_part(mut event, value_id, Value(query_value), draw)
+    draw_part(mut event, value_id(id), Value(query_value), draw)
     let mut at = 0u64
     let mut next = 0u64
     for slot in 0u64 .. slots {
@@ -326,16 +240,14 @@ fn entry_slot(image: Bytes, at: u64) -> u64 {
 }
 
 fn delta(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes, draw: scoped fn(
-    Part, mut Html)) -> runner.HttpRendered {
+    Part, mut Element)) -> runner.HttpRendered {
     let mut image: Bytes = list.with_capacity(list.len(previous) + list.len(batch.rows))
     list.append(mut image, previous)
     let mut event: Bytes = list.new()
     if let Some(value) = batch.value {
         list.append(mut event, string.as_bytes(PATCH))
         list.append(mut event, string.as_bytes(ELEMENTS))
-        let mut value_id: Bytes = std.http.copy_bytes(string.as_bytes(id))
-        list.append(mut value_id, b"-value")
-        draw_part(mut event, value_id, Value(value), draw)
+        draw_part(mut event, value_id(id), Value(value), draw)
         list.append(mut event, b"\n\n")
     }
     runner.ctx.rows(batch, scoped fn(row: runner.HttpRenderRow) {
@@ -343,12 +255,11 @@ fn delta(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes,
             fail("datastar: a row names a slot the region does not declare")
         }
         let place = locate(image, row.slot, row.key)
-        let mut element_id: Bytes = list.new()
-        push_row_id(mut element_id, id, row.slot, row.key)
+        let element_id = row_id(id, row.slot, row.key)
         let Some(value) = row.value else {
             if place.found {
                 remove_entry(mut image, place.at, place.end)
-                push_selector(mut event, "remove", element_id)
+                push_selector(mut event, "remove", string.as_bytes(element_id))
                 list.push(mut event, b'\n')
             }
             return
@@ -371,7 +282,7 @@ fn delta(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes,
             insert_entry(mut image, place.at, row.slot, row.key)
         }
         list.append(mut event, string.as_bytes(ELEMENTS))
-        draw_part(mut event, element_id, Row(slot: row.slot, key: row.key, value), draw)
+        draw_part(mut event, take element_id, Row(slot: row.slot, key: row.key, value), draw)
         list.append(mut event, b"\n\n")
     })
     if list.len(event) == 0 {
@@ -389,11 +300,12 @@ fn delta(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes,
 /// row the Batch does not hold. A delta folds into `previous`: a removed row is a `remove`
 /// event, a changed row patches its own element, and a new row is placed after its
 /// predecessor in key order. A delta patches `{id}-value` only when it carries a value.
-/// `draw` writes each part's attributes and children.
+/// `draw` writes each part's element with `div`. The fragments hold no CR or LF, so each is
+/// one `data:` line.
 ///
 /// Call it from the function installed as `runner.HttpRenderer.render`.
 pub fn render(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes,
-    draw: scoped fn(Part, mut Html)) -> runner.HttpRendered {
+    draw: scoped fn(Part, mut Element)) -> runner.HttpRendered {
     checked_region(id)
     if slots > 65535 {
         fail("datastar: a region has at most 65535 slots")

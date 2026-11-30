@@ -5,21 +5,140 @@ fn serve(take job: (runner.HttpPlaceConfig[(), board.Tables, ()], Receiver[()]))
     runner.operate_http(take config, take stop)
 }
 
+fn place_error(problem: runner.HttpPlaceError) -> String {
+    match problem {
+        PlaceStart(start) => runner.start_text(start),
+        Route(binding) => {
+            let mut detail = string.from("invalid route binding for ")
+            string.push(mut detail, binding.op)
+            take detail
+        },
+        RelayFailure(_) => string.from("RelayFailure"),
+        Server(HandoffBudget(_)) => string.from("Server(HandoffBudget)"),
+        Server(Transport(Configuration)) => string.from("Server(Transport(Configuration))"),
+        Server(Transport(Capacity(_))) => string.from("Server(Transport(Capacity))"),
+        Server(Transport(Network(_))) => string.from("Server(Transport(Network))"),
+        RelayBudget(_) => string.from("RelayBudget"),
+        ServerTask => string.from("ServerTask"),
+        Forced => string.from("Forced"),
+    }
+}
+
+fn net_error(problem: NetError) -> String {
+    match problem {
+        Denied => string.from("Denied"),
+        Refused => string.from("Refused"),
+        Unreachable => string.from("Unreachable"),
+        InUse => string.from("InUse"),
+        Reset => string.from("Reset"),
+        TimedOut => string.from("TimedOut"),
+        Aborted => string.from("Aborted"),
+        Other(code) => {
+            let mut detail = string.from("OS error ")
+            string.push_u64(mut detail, int.widen(code))
+            take detail
+        },
+        Tls(_) => string.from("Tls"),
+        BoundNotListening(code) => {
+            let mut detail = string.from("BoundNotListening, OS error ")
+            string.push_u64(mut detail, int.widen(code))
+            take detail
+        },
+        EphemeralOutsideNetGrant => string.from("EphemeralOutsideNetGrant"),
+        Oversize(..) => string.from("Oversize"),
+        Exhausted => string.from("Exhausted"),
+    }
+}
+
+fn client_error(phase: String, method: String, target: String, problem: std.http_client.Error) ->
+    String {
+    let mut detail = string.from("HTTP ")
+    string.push(mut detail, phase)
+    string.push(mut detail, " for ")
+    string.push(mut detail, method)
+    string.push(mut detail, " ")
+    string.push(mut detail, target)
+    string.push(mut detail, " failed: ")
+    match problem {
+        Connect(e) => {
+            string.push(mut detail, "Connect: ")
+            string.push(mut detail, net_error(e))
+        },
+        Write(e) => {
+            string.push(mut detail, "Write: ")
+            string.push(mut detail, net_error(e))
+        },
+        Receive(e) => {
+            string.push(mut detail, "Receive: ")
+            string.push(mut detail, net_error(e))
+        },
+        InvalidRequest => string.push(mut detail, "InvalidRequest"),
+        State => string.push(mut detail, "State"),
+        NoSpace => string.push(mut detail, "NoSpace"),
+        MalformedHead => string.push(mut detail, "MalformedHead"),
+        UnsupportedSwitch => string.push(mut detail, "UnsupportedSwitch"),
+        BodyFraming => string.push(mut detail, "BodyFraming"),
+        TooLarge => string.push(mut detail, "TooLarge"),
+        Deadline => string.push(mut detail, "Deadline"),
+        Cancelled => string.push(mut detail, "Cancelled"),
+    }
+    take detail
+}
+
+fn check_served(c: Clock, r: Random, tasks: Tasks, n: Net, allowance: u64, check: fn(Net, Clock,
+    Addr) -> Result[(), String] waits) -> Result[(), ()] waits {
+    let (take listener, addr) = result.unwrap(host.listen(n, Addr(ip: V4(0x7f000001u32),
+        port: 0u16), 8u16))
+    let config = board.config(c, r, tasks, take listener, allowance)
+    let (stop, stopping): (Sender[()], Receiver[()]) = channel.new(1u64)
+    let server = task.spawn(tasks, bytes board.SERVE_BYTES, (take config, take stopping), serve)
+    let checked = check(n, c, addr)
+    let stopped = channel.send(stop, ())
+    let served = task.join(take server)
+    let server_error: Option[String] = match take served {
+        Ok(Ok(())) => None,
+        Ok(Error(take problem)) => Some(place_error(problem)),
+        Error(_) => Some(string.from("server task failed")),
+    }
+    match take checked {
+        Ok(()) => {
+            if let Some(take problem) = take server_error {
+                fail(take problem)
+            }
+            if let Error(_) = stopped {
+                fail("the dispatch board closed its stop channel")
+            }
+        },
+        Error(take detail) => {
+            let mut message = take detail
+            if let Some(take problem) = take server_error {
+                string.push(mut message, ". Runner serve: ")
+                string.push(mut message, problem)
+            }
+            fail(take message)
+        },
+    }
+    Ok(())
+}
+
 fn header(name: String, value: Bytes) -> std.http_client.Header {
     std.http_client.Header(name: clone(name), value: Public(std.http.copy_bytes(value)))
 }
 
 fn dial(n: Net, c: Clock, addr: Addr, method: String, target: String, take headers: List[
-    std.http_client.Header]) -> std.http_client.Connection waits {
+    std.http_client.Header]) -> Result[std.http_client.Connection, String] waits {
     let req = std.http_client.Request(method: clone(method), target: clone(target),
         headers: take headers, body: Fixed(0u64))
-    let mut client = result.unwrap(std.http_client.dial(n, addr, "board", c, req,
-        std.clock.deadline_after_ms(host.mono_ns(c), 10000u64)))
-    result.unwrap(std.http_client.finish_request(mut client, 65536u64))
-    take client
+    let mut client = std.http_client.dial(n, addr, "board", c, take req,
+        std.clock.deadline_after_ms(host.mono_ns(c), 10000u64)) ?=> |e| client_error("dial", method,
+        target, e)
+    std.http_client.finish_request(mut client, 65536u64) ?=> |e| client_error("finish request",
+        method, target, e)
+    Ok(take client)
 }
 
-fn watch(n: Net, c: Clock, addr: Addr, who: Bytes) -> std.http_client.Connection waits {
+fn watch(n: Net, c: Clock, addr: Addr, who: Bytes) -> Result[std.http_client.Connection,
+    String] waits {
     let mut headers: List[std.http_client.Header] = list.new()
     list.push(mut headers, header("Authorization", who))
     list.push(mut headers, header("Accept", b"text/event-stream"))
@@ -45,8 +164,8 @@ fn event(mut client: std.http_client.Connection) -> Bytes waits {
 }
 
 // Sends one command as the dispatcher and requires the reply to name `done`.
-fn command(n: Net, c: Clock, addr: Addr, target: String, stream: String, p: u64,
-    done: Bytes) waits {
+fn command(n: Net, c: Clock, addr: Addr, target: String, stream: String, p: u64, done: Bytes) ->
+    Result[(), String] waits {
     let mut key = string.from("\"")
     string.push(mut key, stream)
     string.push(mut key, ".")
@@ -55,13 +174,14 @@ fn command(n: Net, c: Clock, addr: Addr, target: String, stream: String, p: u64,
     let mut headers: List[std.http_client.Header] = list.new()
     list.push(mut headers, header("Authorization", b"Bearer dispatcher"))
     list.push(mut headers, header("Idempotency-Key", string.as_bytes(key)))
-    let mut client = dial(n, c, addr, "POST", target, take headers)
+    let mut client = dial(n, c, addr, "POST", target, take headers)?
     let mut body: Bytes = list.with_capacity(4096u64)
     while result.unwrap(std.http_client.read(mut client, mut body)) != 0u64 {}
     std.http_client.close(take client)
     if let None = dom.find(body, done, 0) {
         fail(result.unwrap(string.from_utf8(take body)))
     }
+    Ok(())
 }
 
 fn stream_id(c: Clock) -> String {
@@ -79,13 +199,12 @@ fn stream_id(c: Clock) -> String {
 @test
 fn a_render_over_the_route_allowance_is_refused_before_headers(c: Clock, r: Random, tasks: Tasks,
     n: Net) -> Result[(), ()] waits {
-    let (take listener, addr) = result.unwrap(host.listen(n, Addr(ip: V4(0x7f000001u32),
-        port: 0u16), 8u16))
     // The empty board alone is longer than 64 bytes.
-    let config = board.config(c, r, tasks, take listener, 64u64)
-    let (stop, stopping): (Sender[()], Receiver[()]) = channel.new(1u64)
-    let server = task.spawn(tasks, bytes 67108864u64, (take config, take stopping), serve)
-    let mut client = watch(n, c, addr, b"Bearer dispatcher")
+    check_served(c, r, tasks, n, 64u64, check_render_refusal)
+}
+
+fn check_render_refusal(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
+    let mut client = watch(n, c, addr, b"Bearer dispatcher")?
     let status = std.http_client.status(std.http_client.head(client))
     let mut body: Bytes = list.with_capacity(4096u64)
     while result.unwrap(std.http_client.read(mut client, mut body)) != 0u64 {}
@@ -93,8 +212,6 @@ fn a_render_over_the_route_allowance_is_refused_before_headers(c: Clock, r: Rand
     if status != 503u16 || body != b"{\"refused\":\"reset\"}" {
         fail("a board over its allowance sent event-stream headers or HTML")
     }
-    result.unwrap(channel.send(stop, ()))
-    result.unwrap(result.unwrap(task.join(take server)))
     Ok(())
 }
 
@@ -103,27 +220,26 @@ const EMPTY: String = "<main><div id=\"board\"></div></main>"
 @test
 fn a_delete_after_a_missed_delta_repairs_on_reconnect(c: Clock, r: Random, tasks: Tasks, n: Net) ->
     Result[(), ()] waits {
-    let (take listener, addr) = result.unwrap(host.listen(n, Addr(ip: V4(0x7f000001u32),
-        port: 0u16), 8u16))
-    let config = board.config(c, r, tasks, take listener, board.BOARD_ALLOWANCE)
-    let (stop, stopping): (Sender[()], Receiver[()]) = channel.new(1u64)
-    let server = task.spawn(tasks, bytes 67108864u64, (take config, take stopping), serve)
+    check_served(c, r, tasks, n, board.BOARD_ALLOWANCE, check_reconnect)
+}
+
+fn check_reconnect(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
     let stream = stream_id(c)
-    command(n, c, addr, "/create?title=pump", stream, 0, b"Created ticket #1")
-    command(n, c, addr, "/create?title=valve", stream, 1, b"Created ticket #2")
-    command(n, c, addr, "/assign?ticket=1&tech=1", stream, 2, b"Assigned.")
-    command(n, c, addr, "/assign?ticket=2&tech=1", stream, 3, b"Assigned.")
-    let mut first = watch(n, c, addr, b"Bearer tech-1")
+    command(n, c, addr, "/create?title=pump", stream, 0, b"Created ticket #1")?
+    command(n, c, addr, "/create?title=valve", stream, 1, b"Created ticket #2")?
+    command(n, c, addr, "/assign?ticket=1&tech=1", stream, 2, b"Assigned.")?
+    command(n, c, addr, "/assign?ticket=2&tech=1", stream, 3, b"Assigned.")?
+    let mut first = watch(n, c, addr, b"Bearer tech-1")?
     let mut doc = dom.apply(string.as_bytes(EMPTY), event(mut first))
     if let None = dom.find(doc, b"data-ticket=\"2\"", 0) {
         fail("the technician's first document lacks an assigned ticket")
     }
     std.http_client.close(take first)
     // While the technician is away the board gains a ticket and then loses one they held.
-    command(n, c, addr, "/create?title=meter", stream, 4, b"Created ticket #3")
-    command(n, c, addr, "/assign?ticket=3&tech=1", stream, 5, b"Assigned.")
-    command(n, c, addr, "/delete?ticket=2", stream, 6, b"Deleted.")
-    let mut again = watch(n, c, addr, b"Bearer tech-1")
+    command(n, c, addr, "/create?title=meter", stream, 4, b"Created ticket #3")?
+    command(n, c, addr, "/assign?ticket=3&tech=1", stream, 5, b"Assigned.")?
+    command(n, c, addr, "/delete?ticket=2", stream, 6, b"Deleted.")?
+    let mut again = watch(n, c, addr, b"Bearer tech-1")?
     doc = dom.apply(doc, event(mut again))
     std.http_client.close(take again)
     // Hand-written: a row's id is the region, the slot and the hex of its key, which for
@@ -133,7 +249,5 @@ fn a_delete_after_a_missed_delta_repairs_on_reconnect(c: Clock, r: Random, tasks
     if doc != want {
         fail(result.unwrap(string.from_utf8(take doc)))
     }
-    result.unwrap(channel.send(stop, ()))
-    result.unwrap(result.unwrap(task.join(take server)))
     Ok(())
 }

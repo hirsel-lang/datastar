@@ -22,6 +22,7 @@ pkg_v1.Package(
         ],
         runs: [],
     )),
+    build: Some(Build(root_limit: Some(268435456))),
     program: Some(Program(module: Some("main"))),
     description: Some("A dispatch board that streams ticket updates with Datastar"),
 )

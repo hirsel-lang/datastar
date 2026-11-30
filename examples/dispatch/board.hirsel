@@ -251,6 +251,10 @@ pub fn note(mut tx: store.Tx, h: Tables, caller: runner.Caller, take want: Note)
 
 const ENTRY_BYTES: u64 = 262144u64
 
+const MIB: u64 = 1048576u64
+
+pub const SERVE_BYTES: u64 = 248u64 * MIB
+
 fn summary_key() -> Bytes {
     runner.client.entry_key(runner.client.query_entry(code.describe(summary), runner.slots()))
 }
@@ -603,7 +607,8 @@ fn mint(_seed: (), _h: Tables, _request: ()) -> Result[(), Capacity] {
 }
 
 fn http() -> std.http.Config {
-    std.http.Config(ingress: list.new(), sockets_max: 64u64, http_max: 64u64, upgrades_max: 0u64,
+    // Each HTTP slot reserves the Place state and its connection task.
+    std.http.Config(ingress: list.new(), sockets_max: 64u64, http_max: 12u64, upgrades_max: 0u64,
         conns_max: 64u64, ip_sockets_max: 64u64, refuse_max: 8u64, refuse_ms: 1000u64,
         inbox_cap: 16u64, head_max: 8192u64, fields_max: 64u64, pipeline_max: 8192u64,
         body_inline: 16384u64, body_max: 4096u64, out_cap: 262144u64, handler_bytes: 2097152u64,
@@ -628,8 +633,8 @@ pub fn config(c: Clock, r: Random, tasks: Tasks, take listener: Listener, allowa
         managed: routes(allowance), http: http(), relay: runner.RelayConfig(http_max: 16u64,
         sends_max: 16u64, positions_max: 16u64, arg_max: 4096u64), grants: Some(take grants),
         triggers: None, clock: c, tasks, random: r, n_place: 4194304u64,
-        allowances: runner.HttpAllowances(publisher_bytes: Some(8388608u64), server_bytes: Some(
-        33554432u64), state_bytes: Some(4194304u64), request_bytes: Some(65536u64),
+        allowances: runner.HttpAllowances(publisher_bytes: Some(24u64 * MIB), server_bytes: Some(
+        144u64 * MIB), state_bytes: Some(4194304u64), request_bytes: Some(65536u64),
         frame_bytes: Some(262144u64), stream_queue: Some(4u64)))
 }
 

@@ -54,9 +54,20 @@ fn rows_of(count: u32, body: Bytes) -> Bytes {
     take out
 }
 
-fn rendered(complete: bool, value: Bytes, rows: Bytes, previous: Bytes) -> runner.HttpRendered {
-    datastar.render("t", 2, runner.HttpRenderBatch(version: 1, complete, value: list.slice(value, 0,
-        list.len(value)), rows: list.slice(rows, 0, list.len(rows))), previous, draw)
+fn rendered(complete: bool, encoded: Option[Bytes], rows: Bytes, previous: Bytes) ->
+    runner.HttpRendered {
+    let value: Option[View[Bytes]] = match encoded {
+        Some(raw) => Some(list.slice(raw, 0, list.len(raw))),
+        None => None,
+    }
+    let no_events = b"\x00\x00\x00\x00"
+    let events: Option[View[Bytes]] = if complete {
+        None
+    } else {
+        Some(list.slice(no_events, 0, list.len(no_events)))
+    }
+    datastar.render("t", 2, runner.HttpRenderBatch(version: 1, complete, value, rows: list.slice(
+        rows, 0, list.len(rows)), events), previous, draw)
 }
 
 const EMPTY: String = "<main><div id=\"t\"></div></main>"
@@ -66,7 +77,7 @@ fn row_data_is_escaped_in_text_and_attributes() -> Result[(), ()] {
     let hostile = "<b a=\"1\" c='2'>&amp;\r\n\0</b>"
     let mut body: Bytes = list.new()
     push_row(mut body, 0u16, b"k", Some(hostile))
-    let got = rendered(true, text_value("a<b"), rows_of(1u32, body), b"")
+    let got = rendered(true, Some(text_value("a<b")), rows_of(1u32, body), b"")
     // Hand-written from the HTML standard's "escaping a string" for attribute mode plus the
     // text-mode pair, with ' and the line breaks as numeric references and U+0000 replaced.
     let safe = b"&lt;b a=&quot;1&quot; c=&#39;2&#39;&gt;&amp;amp;&#13;&#10;\xef\xbf\xbd&lt;/b&gt;"
@@ -105,7 +116,7 @@ fn deltas_fold_to_the_document_of_a_fresh_complete() -> Result[(), ()] {
     push_row(mut first, 0u16, b"b", Some("B"))
     push_row(mut first, 0u16, b"d", Some("D"))
     push_row(mut first, 1u16, b"x", Some("X"))
-    let one = rendered(true, text_value("v1"), rows_of(3u32, first), b"")
+    let one = rendered(true, Some(text_value("v1")), rows_of(3u32, first), b"")
     let mut doc = dom.apply(string.as_bytes(EMPTY), one.event)
     // Inserts arrive out of key order: at the end, the front and the middle of slot 0. One
     // row changes. The value is elided.
@@ -114,7 +125,19 @@ fn deltas_fold_to_the_document_of_a_fresh_complete() -> Result[(), ()] {
     push_row(mut second, 0u16, b"a", Some("A"))
     push_row(mut second, 0u16, b"c", Some("C"))
     push_row(mut second, 0u16, b"d", Some("D2"))
-    let two = rendered(false, b"", rows_of(4u32, second), one.image)
+    let two = rendered(false, None, rows_of(4u32, second), one.image)
+    let mut row_patches: Bytes = list.new()
+    list.append(mut row_patches,
+        b"event: datastar-patch-elements\ndata: mode after\ndata: selector #t-0-64\ndata: elements <div id=\"t-0-65\" title=\"E\"><span>E</span></div>\n\n")
+    list.append(mut row_patches,
+        b"event: datastar-patch-elements\ndata: mode prepend\ndata: selector #t-0\ndata: elements <div id=\"t-0-61\" title=\"A\"><span>A</span></div>\n\n")
+    list.append(mut row_patches,
+        b"event: datastar-patch-elements\ndata: mode after\ndata: selector #t-0-62\ndata: elements <div id=\"t-0-63\" title=\"C\"><span>C</span></div>\n\n")
+    list.append(mut row_patches,
+        b"event: datastar-patch-elements\ndata: elements <div id=\"t-0-64\" title=\"D2\"><span>D2</span></div>\n\n")
+    if two.event != row_patches {
+        fail(result.unwrap(string.from_utf8(std.http.copy_bytes(two.event))))
+    }
     doc = dom.apply(doc, two.event)
     // Deletes of a first row, of a slot's only row and of a row this connection never held,
     // an insert into the slot the same Batch emptied, and a new value.
@@ -124,7 +147,7 @@ fn deltas_fold_to_the_document_of_a_fresh_complete() -> Result[(), ()] {
     push_row(mut third, 1u16, b"x", None)
     push_row(mut third, 1u16, b"w", Some("W"))
     push_row(mut third, 0u16, b"b", None)
-    let three = rendered(false, text_value("v3"), rows_of(5u32, third), two.image)
+    let three = rendered(false, Some(text_value("v3")), rows_of(5u32, third), two.image)
     doc = dom.apply(doc, three.event)
     let want =
         b"<main><div id=\"t\"><div id=\"t-value\">v3</div><div id=\"t-0\"><div id=\"t-0-63\" title=\"C\"><span>C</span></div><div id=\"t-0-64\" title=\"D2\"><span>D2</span></div><div id=\"t-0-65\" title=\"E\"><span>E</span></div></div><div id=\"t-1\"><div id=\"t-1-77\" title=\"W\"><span>W</span></div></div></div></main>"
@@ -137,7 +160,7 @@ fn deltas_fold_to_the_document_of_a_fresh_complete() -> Result[(), ()] {
     push_row(mut last, 1u16, b"w", Some("W"))
     push_row(mut last, 0u16, b"c", Some("C"))
     push_row(mut last, 0u16, b"d", Some("D2"))
-    let fresh = rendered(true, text_value("v3"), rows_of(4u32, last), b"")
+    let fresh = rendered(true, Some(text_value("v3")), rows_of(4u32, last), b"")
     if dom.apply(string.as_bytes(EMPTY), fresh.event) != want {
         fail("a fresh complete of the same rows draws a different document")
     }
@@ -145,10 +168,16 @@ fn deltas_fold_to_the_document_of_a_fresh_complete() -> Result[(), ()] {
     let mut next: Bytes = list.new()
     push_row(mut next, 0u16, b"d", None)
     push_row(mut next, 0u16, b"cc", Some("CC"))
-    let after_fold = rendered(false, b"", rows_of(2u32, next), three.image)
-    let after_fresh = rendered(false, b"", rows_of(2u32, next), fresh.image)
+    let after_fold = rendered(false, None, rows_of(2u32, next), three.image)
+    let after_fresh = rendered(false, None, rows_of(2u32, next), fresh.image)
     if after_fold.event != after_fresh.event {
         fail("a folded image and a fresh image place the next delta differently")
+    }
+    let empty_value = rendered(false, Some(b""), rows_of(0u32, b""), after_fold.image)
+    let empty_patch =
+        b"event: datastar-patch-elements\ndata: elements <div id=\"t-value\"></div>\n\n"
+    if empty_value.event != empty_patch {
+        fail(result.unwrap(string.from_utf8(std.http.copy_bytes(empty_value.event))))
     }
     Ok(())
 }

@@ -557,8 +557,8 @@ fn command_route(path: String, handler: fn(std.http.Request, Region, mut std.htt
     let mut calls: List[Bytes] = list.new()
     list.push(mut calls, take key)
     runner.HttpHandlerRoute(method: "POST", path: string.from(path), handler, calls: take calls,
-        reads: list.new(), subscriptions: list.new(), renderer: None, arg_max: 4096u64,
-        body_max: Some(4096u64), steps: None)
+        reads: list.new(), subscriptions: list.new(), renderer: None, stream_bytes: None,
+        arg_max: 4096u64, body_max: Some(4096u64), steps: None)
 }
 
 /// The bytes one board connection may hold: its image, staged Batches, the queued event and
@@ -572,8 +572,8 @@ pub fn routes(allowance: u64) -> List[runner.HttpHandlerRoute] {
     list.push(mut subscriptions, board_key())
     list.push(mut all, runner.HttpHandlerRoute(method: "GET", path: "/board", handler: open_board,
         calls: list.new(), reads: list.new(), subscriptions: take subscriptions, renderer: Some(
-        datastar.renderer("board", render, allowance, runner.DEFAULT_STEPS)), arg_max: 4096u64,
-        body_max: Some(0u64), steps: None))
+        datastar.renderer("board", render, allowance, runner.DEFAULT_STEPS)), stream_bytes: None,
+        arg_max: 4096u64, body_max: Some(0u64), steps: None))
     list.push(mut all, command_route("/create", post_create, create_key()))
     list.push(mut all, command_route("/assign", post_assign, assign_key()))
     list.push(mut all, command_route("/delete", post_delete, remove_key()))
@@ -627,9 +627,10 @@ pub fn config(c: Clock, r: Random, tasks: Tasks, take listener: Listener, allowa
         schema: code.describe(schema), on_migrate: None, listener: take listener, raw: take raw,
         managed: routes(allowance), http: http(), relay: runner.RelayConfig(http_max: 16u64,
         sends_max: 16u64, positions_max: 16u64, arg_max: 4096u64), grants: Some(take grants),
-        triggers: None, clock: c, tasks, random: r, n_place: 4194304u64, n_publisher: 8388608u64,
-        n_server: 33554432u64, state_bytes: 4194304u64, request_bytes: 65536u64,
-        frame_bytes: 262144u64, stream_queue: 4u64)
+        triggers: None, clock: c, tasks, random: r, n_place: 4194304u64,
+        allowances: runner.HttpAllowances(publisher_bytes: Some(8388608u64), server_bytes: Some(
+        33554432u64), state_bytes: Some(4194304u64), request_bytes: Some(65536u64),
+        frame_bytes: Some(262144u64), stream_queue: Some(4u64)))
 }
 
 /// Serves the board on `listener` until `stop` receives.

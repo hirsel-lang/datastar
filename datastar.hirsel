@@ -262,6 +262,9 @@ fn push_selector(mut out: Bytes, mode: String, target: Bytes) {
 
 fn complete(id: String, slots: u64, batch: runner.HttpRenderBatch, draw: scoped fn(Part,
     mut Html)) -> runner.HttpRendered {
+    let Some(query_value) = batch.value else {
+        fail("datastar: a complete Batch must carry its value")
+    }
     let mut image: Bytes = list.with_capacity(list.len(batch.rows))
     // Rows are drawn in arrival order and placed in key order: `spans[i]` is the markup in
     // `drawn` of the image's i-th entry.
@@ -298,7 +301,7 @@ fn complete(id: String, slots: u64, batch: runner.HttpRenderBatch, draw: scoped 
     list.append(mut event, b"\">")
     let mut value_id: Bytes = std.http.copy_bytes(string.as_bytes(id))
     list.append(mut value_id, b"-value")
-    draw_part(mut event, value_id, Value(batch.value), draw)
+    draw_part(mut event, value_id, Value(query_value), draw)
     let mut at = 0u64
     let mut next = 0u64
     for slot in 0u64 .. slots {
@@ -327,12 +330,12 @@ fn delta(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes,
     let mut image: Bytes = list.with_capacity(list.len(previous) + list.len(batch.rows))
     list.append(mut image, previous)
     let mut event: Bytes = list.new()
-    if list.len(batch.value) != 0 {
+    if let Some(value) = batch.value {
         list.append(mut event, string.as_bytes(PATCH))
         list.append(mut event, string.as_bytes(ELEMENTS))
         let mut value_id: Bytes = std.http.copy_bytes(string.as_bytes(id))
         list.append(mut value_id, b"-value")
-        draw_part(mut event, value_id, Value(batch.value), draw)
+        draw_part(mut event, value_id, Value(value), draw)
         list.append(mut event, b"\n\n")
     }
     runner.ctx.rows(batch, scoped fn(row: runner.HttpRenderRow) {
@@ -385,7 +388,8 @@ fn delta(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes,
 /// `{id}-{slot}` per slot holding that slot's rows in key order. Morphing by id removes every
 /// row the Batch does not hold. A delta folds into `previous`: a removed row is a `remove`
 /// event, a changed row patches its own element, and a new row is placed after its
-/// predecessor in key order. `draw` writes each part's attributes and children.
+/// predecessor in key order. A delta patches `{id}-value` only when it carries a value.
+/// `draw` writes each part's attributes and children.
 ///
 /// Call it from the function installed as `runner.HttpRenderer.render`.
 pub fn render(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes,

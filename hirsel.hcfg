@@ -13,5 +13,5 @@ pkg_v1.Package(
         grants: [],
         runs: [],
     )),
-    description: "Datastar server-sent HTML from Hirsel Place queries",
+    description: Some("Datastar server-sent HTML from Hirsel Place queries"),
 )

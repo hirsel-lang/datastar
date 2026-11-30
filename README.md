@@ -142,11 +142,8 @@ link, the unsent draft, slow delivery and credential expiry.
 
 ## Toolchain
 
-The package needs Runner's managed HTTP renderer, which is on Hirsel main from
-`9e322a54`. It was qualified against a driver built from main at `d3cb9685`.
-The workflows pin the latest release whose checksum can be verified,
-`v0.4.1-pre`, which predates the renderer. They go green with the first release
-that contains it.
+The workflows pin and verify Hirsel `v0.4.2-pre`, which includes Runner's
+managed HTTP renderer.
 
 ## License
 

@@ -8,9 +8,9 @@ permissions:
   contents: read
 
 env:
-  HIRSEL_VERSION: v0.4.1-pre
-  HIRSEL_TARGET_ARCHIVE: hirsel-v0.4.1-pre-x86_64-unknown-linux-gnu.tar.gz
-  HIRSEL_TARGET_ARCHIVE_SHA256: b76dd38595a96503bc855869fa6056da7689e2a66c73b075cf6ecc3e8d09a302
+  HIRSEL_VERSION: v0.4.2-pre
+  HIRSEL_TARGET_ARCHIVE: hirsel-v0.4.2-pre-x86_64-unknown-linux-gnu.tar.gz
+  HIRSEL_TARGET_ARCHIVE_SHA256: 13c8f8901449d49c1cb628b9911444247d2eb418ab15bc5c08c4446557246272
 
 jobs:
   laws:
@@ -22,16 +22,15 @@ jobs:
           persist-credentials: false
       - name: Install the pinned Hirsel toolchain
         run: |
-          set -euo pipefail
-          base="https://github.com/hirsel-lang/hirsel/releases/download/$HIRSEL_VERSION"
+          set -eu
+          archive="$RUNNER_TEMP/$HIRSEL_TARGET_ARCHIVE"
           prefix="$RUNNER_TEMP/hirsel"
-          cd "$RUNNER_TEMP"
-          curl --proto '=https' --tlsv1.2 -fsSLO "$base/SHA256SUMS"
-          curl --proto '=https' --tlsv1.2 -fsSLO "$base/$HIRSEL_TARGET_ARCHIVE"
-          checksum="$HIRSEL_TARGET_ARCHIVE_SHA256  $HIRSEL_TARGET_ARCHIVE"
-          grep -Fx -- "$checksum" SHA256SUMS | sha256sum --check --strict -
+          curl --proto '=https' --tlsv1.2 -fsSL \
+            "https://github.com/hirsel-lang/hirsel/releases/download/$HIRSEL_VERSION/$HIRSEL_TARGET_ARCHIVE" \
+            -o "$archive"
+          printf '%s  %s\n' "$HIRSEL_TARGET_ARCHIVE_SHA256" "$archive" | sha256sum --check --strict -
           mkdir "$prefix"
-          tar -xzf "$HIRSEL_TARGET_ARCHIVE" -C "$prefix"
+          tar -xzf "$archive" -C "$prefix"
           test -x "$prefix/hirsel"
           echo "$prefix" >> "$GITHUB_PATH"
       - name: Run the package laws

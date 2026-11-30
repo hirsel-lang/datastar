@@ -23,4 +23,5 @@ pkg_v1.Package(
         runs: [],
     )),
     program: Some(Program(module: Some("main"))),
+    description: "A dispatch board that streams ticket updates with Datastar",
 )

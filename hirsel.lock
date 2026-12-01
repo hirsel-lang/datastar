@@ -9,9 +9,9 @@ edges = ["hirsel.ai/html@1", "runner@1", "std@1"]
 
 [[package]]
 id = "hirsel.ai/html@1"
-version = "1.0.0"
-root = "sha256:cf19c84f2b7f2cbc20187474819de6a4fe2ea1d39ddbe5d3776547a02d08c7ae"
-source = "registry:https://pkg.hirsel.ai"
+version = "1.1.0"
+root = "sha256:cc338718281977001b78ba05d61cdeef342d13f2b67e986b22ccd23e2c963d43"
+source = "git:https://github.com/hirsel-lang/html#af2cb2568d6b70f4bbeb6c4f1029a3404b544201"
 edges = ["std@1"]
 
 [[package]]

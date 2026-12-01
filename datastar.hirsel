@@ -26,14 +26,6 @@ fn checked_region(id: String) {
     }
 }
 
-fn push_hex(mut out: Bytes, raw: Bytes) {
-    let digits = b"0123456789abcdef"
-    for c in raw {
-        list.push(mut out, digits[int.widen(c >> 4u8)])
-        list.push(mut out, digits[int.widen(c & 15u8)])
-    }
-}
-
 fn push_decimal(mut out: Bytes, n: u64) {
     let mut text_form = string.new()
     string.push_u64(mut text_form, n)
@@ -62,7 +54,9 @@ fn value_id(id: String) -> String {
 fn push_row_id(mut out: Bytes, id: String, slot: u64, key: Bytes) {
     push_list_id(mut out, id, slot)
     list.push(mut out, b'-')
-    push_hex(mut out, key)
+    std.hex.append_from(mut out, list.len(key), scoped fn(i: u64) -> u8 {
+        key[i]
+    })
 }
 
 fn refusal(why: html.Error) -> String {

@@ -120,7 +120,7 @@ other browsers.
 ```sh
 tools/prepare-example
 cd examples/dispatch
-hirsel run . --locked --grant Clock --grant Random --grant Tasks \
+hirsel run . --locked --grant Clock --grant Random --grant Tasks --grant Stderr \
     --grant 'Net=Listen 127.0.0.1/32 8787-8787'
 ```
 

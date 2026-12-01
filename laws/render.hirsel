@@ -22,20 +22,20 @@ fn draw(part: datastar.Part, mut el: datastar.Element) {
 
 fn counted(mut out: Bytes, raw: Bytes) {
     let n: u32 = int.narrow(list.len(raw))
-    std.codec.put_u32(n, mut out)
+    std.codec.put_u32(mut out, n)
     list.append(mut out, raw)
 }
 
 fn text_value(s: String) -> Bytes {
     let mut out: Bytes = list.new()
-    result.unwrap(std.codec.put_string(s, mut out))
+    result.unwrap(std.codec.put_string(mut out, s))
     take out
 }
 
 // One row of a Batch payload as Runner frames it: slot, the key behind its table prefix, and
 // a present value or a removal.
 fn push_row(mut out: Bytes, slot: u16, key: Bytes, value: Option[String]) {
-    std.codec.put_u16(slot, mut out)
+    std.codec.put_u16(mut out, slot)
     let mut full: Bytes = list.new()
     list.append(mut full, b"\x00\x00\x00")
     let table: u8 = int.narrow(slot)
@@ -44,16 +44,16 @@ fn push_row(mut out: Bytes, slot: u16, key: Bytes, value: Option[String]) {
     counted(mut out, full)
     match value {
         Some(s) => {
-            std.codec.put_tag(1u32, mut out)
+            std.codec.put_tag(mut out, 1u32)
             counted(mut out, text_value(s))
         },
-        None => std.codec.put_tag(0u32, mut out),
+        None => std.codec.put_tag(mut out, 0u32),
     }
 }
 
 fn rows_of(count: u32, body: Bytes) -> Bytes {
     let mut out: Bytes = list.new()
-    std.codec.put_u32(count, mut out)
+    std.codec.put_u32(mut out, count)
     list.append(mut out, body)
     take out
 }

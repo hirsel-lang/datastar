@@ -1,10 +1,18 @@
 const PORT: u16 = 8787u16
 
 /// Serves the dispatch board on 127.0.0.1:8787 until the process is stopped.
-pub fn main(n: Net, c: Clock, r: Random, tasks: Tasks) -> Result[(), Exit] waits {
-    let (take listener, _) = host.listen(n, Addr(ip: V4(0x7f000001u32), port: PORT),
-        64u16) ?=> |_| Exit(status: 2u8)
+pub fn main(n: Net, c: Clock, r: Random, tasks: Tasks, report: Stderr) -> Result[(), Exit] waits {
     let (_stop, stopping): (Sender[()], Receiver[()]) = channel.new(1u64)
-    board.operate(c, r, tasks, take listener, take stopping) ?=> |_| Exit(status: 1u8)
-    Ok(())
+    let status = runner.status_root() ?=> |_| Exit(status: 2u8)
+    let config = board.config(n, c, r, tasks, std.net.localhost(PORT), report,
+        board.BOARD_ALLOWANCE)
+    let Error(take why) = runner.operate_report(take config, take stopping, status, None,
+        report) else {
+        return Ok(())
+    }
+    let mut text = string.from("dispatch board stopped: ")
+    string.push(mut text, runner.start_text(take why))
+    string.push(mut text, "\n")
+    let _ = stderr.write(report, take text)
+    Error(Exit(status: 1u8))
 }

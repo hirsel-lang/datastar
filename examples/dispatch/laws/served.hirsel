@@ -1,29 +1,4 @@
 // Laws that need the board served by Runner: they dial it over loopback as a browser would.
-fn serve(take job: (runner.HttpPlaceConfig[(), board.Tables, ()], Receiver[()])) -> Result[(),
-    runner.HttpPlaceError] waits {
-    let (take config, take stop) = take job
-    runner.operate_http(take config, take stop)
-}
-
-fn place_error(problem: runner.HttpPlaceError) -> String {
-    match problem {
-        PlaceStart(start) => runner.start_text(start),
-        Route(binding) => {
-            let mut detail = string.from("invalid route binding for ")
-            string.push(mut detail, binding.op)
-            take detail
-        },
-        RelayFailure(_) => string.from("RelayFailure"),
-        Server(HandoffBudget(_)) => string.from("Server(HandoffBudget)"),
-        Server(Transport(Configuration)) => string.from("Server(Transport(Configuration))"),
-        Server(Transport(Capacity(_))) => string.from("Server(Transport(Capacity))"),
-        Server(Transport(Network(_))) => string.from("Server(Transport(Network))"),
-        RelayBudget(_) => string.from("RelayBudget"),
-        ServerTask => string.from("ServerTask"),
-        Forced => string.from("Forced"),
-    }
-}
-
 fn net_error(problem: NetError) -> String {
     match problem {
         Denied => string.from("Denied"),
@@ -85,38 +60,22 @@ fn client_error(phase: String, method: String, target: String, problem: std.http
     take detail
 }
 
-fn check_served(c: Clock, r: Random, tasks: Tasks, n: Net, allowance: u64, check: fn(Net, Clock,
-    Addr) -> Result[(), String] waits) -> Result[(), ()] waits {
-    let (take listener, addr) = result.unwrap(host.listen(n, Addr(ip: V4(0x7f000001u32),
-        port: 0u16), 8u16))
-    let config = board.config(c, r, tasks, take listener, allowance)
-    let (stop, stopping): (Sender[()], Receiver[()]) = channel.new(1u64)
-    let server = task.spawn(tasks, bytes board.SERVE_BYTES, (take config, take stopping), serve)
-    let checked = check(n, c, addr)
-    let stopped = channel.send(stop, ())
-    let served = task.join(take server)
-    let server_error: Option[String] = match take served {
-        Ok(Ok(())) => None,
-        Ok(Error(take problem)) => Some(place_error(problem)),
-        Error(_) => Some(string.from("server task failed")),
+fn check_served(c: Clock, r: Random, tasks: Tasks, n: Net, err: Stderr, allowance: u64, check: fn(
+    Net, Clock, Addr) -> Result[(), String] waits) -> Result[(), ()] waits {
+    let config = board.config(n, c, r, tasks, std.net.localhost(0u16), err, allowance)
+    let served = match runner.fixture.start(take config, 5000u64) {
+        Ok(take served) => take served,
+        Error(Start(why)) => fail(runner.start_text(why)),
+        Error(_) => fail("the dispatch board did not start"),
     }
-    match take checked {
-        Ok(()) => {
-            if let Some(take problem) = take server_error {
-                fail(take problem)
-            }
-            if let Error(_) = stopped {
-                fail("the dispatch board closed its stop channel")
-            }
-        },
-        Error(take detail) => {
-            let mut message = take detail
-            if let Some(take problem) = take server_error {
-                string.push(mut message, ". Runner serve: ")
-                string.push(mut message, problem)
-            }
-            fail(take message)
-        },
+    let addr = option.unwrap(runner.fixture.status(served).addr)
+    let checked = check(n, c, addr)
+    let ended = runner.fixture.end(take served, 5000u64)
+    if let Error(take detail) = take checked {
+        fail(take detail)
+    }
+    let Ok(Stopped(_)) = ended else {
+        fail("the dispatch board did not stop in order")
     }
     Ok(())
 }
@@ -193,14 +152,16 @@ fn stream_id(c: Clock) -> String {
         list.push(mut raw, byte)
     }
     list.append(mut raw, b"\x00\x00\x00\x00\x00\x00\x00\x01")
-    std.hex.encode(raw)
+    let mut id = string.new()
+    std.hex.encode(mut id, raw)
+    take id
 }
 
 @test
 fn a_render_over_the_route_allowance_is_refused_before_headers(c: Clock, r: Random, tasks: Tasks,
-    n: Net) -> Result[(), ()] waits {
+    n: Net, err: Stderr) -> Result[(), ()] waits {
     // The empty board alone is longer than 64 bytes.
-    check_served(c, r, tasks, n, 64u64, check_render_refusal)
+    check_served(c, r, tasks, n, err, 64u64, check_render_refusal)
 }
 
 fn check_render_refusal(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
@@ -218,9 +179,9 @@ fn check_render_refusal(n: Net, c: Clock, addr: Addr) -> Result[(), String] wait
 const EMPTY: String = "<main><div id=\"board\"></div></main>"
 
 @test
-fn a_delete_after_a_missed_delta_repairs_on_reconnect(c: Clock, r: Random, tasks: Tasks, n: Net) ->
-    Result[(), ()] waits {
-    check_served(c, r, tasks, n, board.BOARD_ALLOWANCE, check_reconnect)
+fn a_delete_after_a_missed_delta_repairs_on_reconnect(c: Clock, r: Random, tasks: Tasks, n: Net,
+    err: Stderr) -> Result[(), ()] waits {
+    check_served(c, r, tasks, n, err, board.BOARD_ALLOWANCE, check_reconnect)
 }
 
 fn check_reconnect(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
@@ -242,10 +203,11 @@ fn check_reconnect(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
     let mut again = watch(n, c, addr, b"Bearer tech-1")?
     doc = dom.apply(doc, event(mut again))
     std.http_client.close(take again)
-    // Hand-written: a row's id is the region, the slot and the hex of its key, which for
-    // `assigned` is a u32 length before "1/" and the ten-digit ticket number.
+    // Hand-written: a row's id is the region, the slot and the hex of its ordered Store key.
+    // For `assigned` that is "1/" and the ten-digit ticket number, then the key string's
+    // `00 00` terminator.
     let want =
-        b"<main><div id=\"board\"><div id=\"board-value\" class=\"viewer\">Signed in as tech-1</div><div id=\"board-0\"></div><div id=\"board-1\"><div id=\"board-1-0c000000312f30303030303030303031\" class=\"ticket\" data-ticket=\"1\" data-on:click=\"$_sel = 1\" data-class:selected=\"$_sel == 1\"><strong>#1 pump</strong><span class=\"tech\">tech-1</span></div><div id=\"board-1-0c000000312f30303030303030303033\" class=\"ticket\" data-ticket=\"3\" data-on:click=\"$_sel = 3\" data-class:selected=\"$_sel == 3\"><strong>#3 meter</strong><span class=\"tech\">tech-1</span></div></div></div></main>"
+        b"<main><div id=\"board\"><div id=\"board-value\" class=\"viewer\">Signed in as tech-1</div><div id=\"board-0\"></div><div id=\"board-1\"><div id=\"board-1-312f303030303030303030310000\" class=\"ticket\" data-ticket=\"1\" data-on:click=\"$_sel = 1\" data-class:selected=\"$_sel == 1\"><strong>#1 pump</strong><span class=\"tech\">tech-1</span></div><div id=\"board-1-312f303030303030303030330000\" class=\"ticket\" data-ticket=\"3\" data-on:click=\"$_sel = 3\" data-class:selected=\"$_sel == 3\"><strong>#3 meter</strong><span class=\"tech\">tech-1</span></div></div></div></main>"
     if doc != want {
         fail(result.unwrap(string.from_utf8(take doc)))
     }

@@ -8,7 +8,7 @@ example="$root/examples/dispatch"
 hirsel test "$example" --locked --rerun --test-timeout 300
 graph=$(grep -E '^(id|source) = ' "$example/hirsel.lock" | paste -d' ' - - | sort)
 wanted='id = "hirsel.ai/datastar@2" source = "archive:datastar.hpkg"
-id = "hirsel.ai/html@1" source = "registry:https://pkg.hirsel.ai"
+id = "hirsel.ai/html@1" source = "git:https://github.com/hirsel-lang/html#af2cb2568d6b70f4bbeb6c4f1029a3404b544201"
 id = "local/dispatch@1" source = "member:."
 id = "runner@1" source = "toolchain"
 id = "std@1" source = "toolchain"

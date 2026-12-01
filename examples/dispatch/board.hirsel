@@ -253,10 +253,8 @@ const ENTRY_BYTES: u64 = 262144u64
 
 const MIB: u64 = 1048576u64
 
-pub const SERVE_BYTES: u64 = 248u64 * MIB
-
 fn summary_key() -> Bytes {
-    runner.client.entry_key(runner.client.query_entry(code.describe(summary), runner.slots()))
+    runner.client.view_entry_key(runner.client.query_entry(code.describe(summary), runner.slots()))
 }
 
 pub fn place(mut r: runner.Registry[(), Tables]) -> Result[(), runner.RegisterError] {
@@ -362,7 +360,7 @@ fn render(batch: runner.HttpRenderBatch, previous: Bytes) -> runner.HttpRendered
 }
 
 fn board_key() -> Bytes {
-    runner.client.entry_key(runner.client.query_as_entry(code.describe(board), board_slots()))
+    runner.client.view_entry_key(runner.client.query_as_entry(code.describe(board), board_slots()))
 }
 
 fn open_board(_req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
@@ -397,7 +395,7 @@ fn run[A: codec, R: codec](req: std.http.Request, context: runner.Ctx, take key:
     }
     let sent: std.codec.Codec[A] = std.codec.of()
     let mut arg: Bytes = list.new()
-    if let Error(_) = std.codec.encode(sent, want, mut arg) {
+    if let Error(_) = std.codec.encode(sent, mut arg, want) {
         return Error("The command is too large.")
     }
     let outcome = runner.ctx.call(context, runner.CallWant(key: take key, stream, p, arg: take arg,
@@ -414,7 +412,7 @@ fn run[A: codec, R: codec](req: std.http.Request, context: runner.Ctx, take key:
 }
 
 fn ticket_id(req: std.http.Request) -> Option[u64] {
-    let Ok(Some(raw)) = std.http.query_param(req, "ticket") else {
+    let Some(raw) = form_text(req, "ticket") else {
         return None
     }
     let mut id = 0u64
@@ -430,45 +428,13 @@ fn ticket_id(req: std.http.Request) -> Option[u64] {
     Some(id)
 }
 
-// Free text from a command's query. Datastar writes the query as a browser form does, so a
-// space arrives as `+` and every other reserved byte as a percent escape.
+// One decoded value from a command's query. Datastar writes the query as a browser form does.
 fn form_text(req: std.http.Request, name: String) -> Option[String] {
-    let raw = std.http.query(req)
-    let want = string.as_bytes(name)
-    let n = list.len(want)
-    let mut at = 0u64
-    while at < list.len(raw) {
-        let mut end = at
-        while end < list.len(raw) && raw[end] != b'&' {
-            end += 1
-        }
-        if end - at > n && list.slice(raw, at, at + n) == want && raw[at + n] == b'=' {
-            let mut out: Bytes = list.new()
-            let mut i = at + n + 1
-            while i < end {
-                if raw[i] == b'+' {
-                    list.push(mut out, b' ')
-                    i += 1
-                } else if raw[i] == b'%' {
-                    if i + 2 >= end || std.hex.digit(raw[i + 1]) == 255 || std.hex.digit(raw[i +
-                        2]) == 255 {
-                        return None
-                    }
-                    list.push(mut out, std.hex.digit(raw[i + 1]) << 4 | std.hex.digit(raw[i + 2]))
-                    i += 3
-                } else {
-                    list.push(mut out, raw[i])
-                    i += 1
-                }
-            }
-            return match string.from_utf8(take out) {
-                Ok(take text) => Some(take text),
-                Error(_) => None,
-            }
-        }
-        at = end + 1
+    let mut out = string.new()
+    let Ok(true) = std.http.query_param(req, mut out, name) else {
+        return None
     }
-    None
+    Some(take out)
 }
 
 fn create_key() -> Bytes {
@@ -515,8 +481,8 @@ fn post_assign(req: std.http.Request, _scratch: Region, mut _out: std.http.Respo
     let Some(id) = ticket_id(req) else {
         return say("Choose a ticket first.")
     }
-    let tech = match std.http.query_param(req, "tech") {
-        Ok(Some(raw)) => if raw == "1" {
+    let tech = match form_text(req, "tech") {
+        Some(raw) => if raw == "1" {
             1u8
         } else if raw == "2" {
             2u8
@@ -626,31 +592,29 @@ fn http() -> std.http.Config {
         first_head_ms: 10000u64, idle_ms: 60000u64, head_ms: 10000u64, body_ms: 10000u64,
         handler_ms: 10000u64, write_ms: 30000u64, drain_ms: 1000u64, linger_ms: 5u64,
         drain_max: 65536u64, streams_max: 16u64, state_max: 524288u64, reads_max: 8u64,
-        heartbeat_ms: 5000u64, lease_ms: 60000u64)
+        heartbeat_ms: 5000u64, lease: std.stream.DEFAULT_LEASE)
 }
 
-/// The whole board as one Runner HTTP Place on `listener`, kept in memory.
-pub fn config(c: Clock, r: Random, tasks: Tasks, take listener: Listener, allowance: u64) ->
-    runner.HttpPlaceConfig[(), Tables, ()] {
+/// The whole board as one Runner Place serving its app HTTP on `listen`, kept in memory.
+pub fn config(n: Net, c: Clock, r: Random, tasks: Tasks, listen: Addr, err: Stderr,
+    allowance: u64) -> runner.PlaceConfig[(), Tables, ()] {
     let mut raw: std.router.Builder[runner.HttpConnection[(), Tables]] = std.router.builder()
     result.unwrap(std.router.add(mut raw, "GET", "/", std.router.raw(get_page)))
     result.unwrap(std.router.add(mut raw, "GET", "/datastar.js", std.router.raw(get_datastar)))
-    let grants = runner.HttpGrants(check: runner.wire(code.describe(bind), 8192u64,
-        runner.DEFAULT_STEPS), bind: runner.Mint(seed: (), mint: mint, mint_bytes: 8192u64,
-        mint_steps: runner.DEFAULT_STEPS), claim: None)
-    runner.HttpPlaceConfig(backing: Memory, options: store.writer_opening(Memory, 67108864u64,
-        store.default_settings()), selection: Reopen, place: code.describe(place),
-        schema: code.describe(schema), on_migrate: None, listener: take listener, raw: take raw,
-        managed: routes(allowance), http: http(), relay: runner.RelayConfig(http_max: 16u64,
-        sends_max: 16u64, positions_max: 16u64, arg_max: 4096u64), grants: Some(take grants),
-        triggers: None, clock: c, tasks, random: r, n_place: 4194304u64,
-        allowances: runner.HttpAllowances(publisher_bytes: Some(24u64 * MIB), server_bytes: Some(
-        144u64 * MIB), state_bytes: Some(4194304u64), request_bytes: Some(65536u64),
-        frame_bytes: Some(262144u64), stream_queue: Some(4u64)))
-}
-
-/// Serves the board on `listener` until `stop` receives.
-pub fn operate(c: Clock, r: Random, tasks: Tasks, take listener: Listener, take stop: Receiver[
-    ()]) -> Result[(), runner.HttpPlaceError] waits {
-    runner.operate_http(config(c, r, tasks, take listener, BOARD_ALLOWANCE), take stop)
+    let app = runner.PlaceHttp(raw: take raw, managed: routes(allowance), http: http(), err,
+        relay: runner.RelayConfig(http_max: 16u64, sends_max: 16u64, positions_max: 16u64,
+        arg_max: 4096u64), server_bytes: Some(144u64 * MIB), state_bytes: Some(4194304u64),
+        request_bytes: Some(65536u64), subscription_read_bytes: None, frame_bytes: Some(262144u64),
+        stream_queue: Some(4u64))
+    let minting = runner.Mint(seed: (), mint: mint, mint_bytes: 8192u64,
+        mint_steps: runner.DEFAULT_STEPS)
+    runner.PlaceConfig(startup: None, backing: runner.memory_backing(),
+        sizes: store.default_settings(), selection: Reopen, place: code.describe(place),
+        n_place: 4194304u64, schema: code.describe(schema), session: runner.wire_defaults(262144u64,
+        std.http_origin.native_origin()), max_sessions: 4u64, proxies: list.new(),
+        publisher_bytes: Some(24u64 * MIB), listen: Tcp(listen), net: n, tasks, clock: c, random: r,
+        stop: runner.Stop(lag_ms: 1u64, grace_ms: 2000u64), wire: Some(runner.wire(code.describe(
+        bind), 8192u64, runner.DEFAULT_STEPS)), grants: Some(runner.Grants(attempt: None,
+        call: None, claim: None, bind: Some(take minting))), triggers: None, idle: None, http: Some(
+        take app), members: None)
 }

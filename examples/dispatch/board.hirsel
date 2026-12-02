@@ -279,7 +279,7 @@ const SELECTED: html.Name = option.unwrap(html.name("selected"))
 fn button(mut h: html.Writer, label: String, path: FrozenBytes, id: u64, rest: FrozenBytes) {
     html.button_text(mut h, scoped fn(mut a: html.Attrs) {
         html.button_type(mut a, Button)
-        html.on(mut a, CLICK_STOP, scoped fn(mut e: html.Expr) {
+        datastar.on(mut a, CLICK_STOP, scoped fn(mut e: html.Expr) {
             html.js(mut e, b"@post('")
             html.js(mut e, path)
             html.js(mut e, b"?ticket=")
@@ -311,11 +311,11 @@ fn draw(part: datastar.Part, mut el: datastar.Element) {
             datastar.div(mut el, scoped fn(mut a: html.Attrs) {
                 html.class(mut a, "ticket")
                 html.data_u64(mut a, TICKET, ticket.id)
-                html.on(mut a, CLICK, scoped fn(mut e: html.Expr) {
+                datastar.on(mut a, CLICK, scoped fn(mut e: html.Expr) {
                     html.js(mut e, b"$_sel = ")
                     html.js_u64(mut e, ticket.id)
                 })
-                html.ds_key(mut a, Class, SELECTED, scoped fn(mut e: html.Expr) {
+                datastar.ds_key(mut a, Class, SELECTED, Local, scoped fn(mut e: html.Expr) {
                     html.js(mut e, b"$_sel == ")
                     html.js_u64(mut e, ticket.id)
                 })
@@ -367,7 +367,7 @@ fn open_board(_req: std.http.Request, _scratch: Region, mut _out: std.http.Respo
 fn say(text: String) -> Result[std.http.Outcome, std.http.HandlerError] {
     let mut s = datastar.signals()
     datastar.set_text(mut s, "_status", text)
-    Ok(Reply(datastar.reply(200u16, take s)?))
+    Ok(Reply(datastar.signals_reply(200u16, take s, false)?))
 }
 
 fn refusal(why: Refused) -> String {
@@ -466,7 +466,7 @@ fn post_create(req: std.http.Request, _scratch: Region, mut _out: std.http.Respo
             let mut text = string.from("Created ticket #")
             string.push_u64(mut text, id)
             datastar.set_text(mut s, "_status", text)
-            Ok(Reply(datastar.reply(200u16, take s)?))
+            Ok(Reply(datastar.signals_reply(200u16, take s, false)?))
         },
         Error(why) => say(why),
     }
@@ -521,7 +521,7 @@ fn post_note(req: std.http.Request, _scratch: Region, mut _out: std.http.Respond
             let mut s = datastar.signals()
             datastar.set_text(mut s, "_note", "")
             datastar.set_text(mut s, "_status", "Note saved.")
-            Ok(Reply(datastar.reply(200u16, take s)?))
+            Ok(Reply(datastar.signals_reply(200u16, take s, false)?))
         },
         // A refused note leaves the draft where the technician typed it.
         Error(why) => say(why),
@@ -566,13 +566,15 @@ fn asset(body: Bytes, media: Bytes) -> Result[std.http.Outcome, std.http.Handler
 }
 
 fn get_page(_req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
-    _state: runner.HttpConnection[(), Tables]) -> Result[std.http.Outcome, std.http.HandlerError] {
+    _state: runner.HttpConnection[(), Tables, ()]) -> Result[std.http.Outcome,
+    std.http.HandlerError] {
     asset(string.as_bytes(assets.PAGE), b"text/html; charset=utf-8")
 }
 
 fn get_datastar(_req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
-    _state: runner.HttpConnection[(), Tables]) -> Result[std.http.Outcome, std.http.HandlerError] {
-    asset(string.as_bytes(assets.DATASTAR), b"text/javascript; charset=utf-8")
+    _state: runner.HttpConnection[(), Tables, ()]) -> Result[std.http.Outcome,
+    std.http.HandlerError] {
+    Ok(Reply(datastar.module_reply(Runtime)?))
 }
 
 fn mint(_seed: (), _h: Tables, _request: ()) -> Result[(), Capacity] {
@@ -593,12 +595,12 @@ fn http() -> std.http.Config {
 
 /// The whole board as one Runner Place serving its app HTTP on `listen`, kept in memory.
 pub fn config(n: Net, c: Clock, r: Random, tasks: Tasks, listen: Addr, err: Stderr,
-    telemetry: Telemetry, allowance: u64) -> runner.PlaceConfig[(), Tables, ()] {
-    let mut raw: std.router.Builder[runner.HttpConnection[(), Tables]] = std.router.builder()
+    telemetry: Telemetry, allowance: u64) -> runner.PlaceConfig[(), Tables, (), ()] {
+    let mut raw: std.router.Builder[runner.HttpConnection[(), Tables, ()]] = std.router.builder()
     result.unwrap(std.router.add(mut raw, "GET", "/", std.router.raw(get_page)))
     result.unwrap(std.router.add(mut raw, "GET", "/datastar.js", std.router.raw(get_datastar)))
-    let app = runner.PlaceHttp(raw: take raw, managed: routes(allowance), http: http(), err,
-        relay: runner.RelayConfig(http_max: 16u64, sends_max: 16u64, positions_max: 16u64,
+    let app = runner.PlaceHttp(raw: take raw, app: (), managed: routes(allowance), http: http(),
+        err, relay: runner.RelayConfig(http_max: 16u64, sends_max: 16u64, positions_max: 16u64,
         arg_max: 4096u64), server_bytes: Some(144u64 * MIB), state_bytes: Some(4194304u64),
         request_bytes: Some(65536u64), subscription_read_bytes: None, frame_bytes: Some(262144u64),
         stream_queue: Some(4u64))

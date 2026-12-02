@@ -74,3 +74,5 @@ jobs:
               sleep 1
           done
           node evidence/browser.mjs
+      - name: Exercise Rocket components through one-shot HTTP patches
+        run: tools/check-rocket

@@ -1,0 +1,27 @@
+pkg_v1.Package(
+    name: "local/rocket_example",
+    version: "1.0.0",
+    min_hirsel: "0.4.4",
+    charge: ChargeV1,
+    sources: [("component.hirsel", "fixture"), ("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("html", Published(
+            package: "hirsel.ai/html",
+            major: 2,
+            root: "sha256:95786d5dc0c0a20f7821127cabf312f4f09f8fd45d8e9357df3005daf3f193ef",
+            locator: Git(
+                url: "https://github.com/hirsel-lang/html",
+                rev: "24b79460b51c41749e8c92c9486e292a40bb70c3",
+                reference: None,
+                dir: None,
+            ),
+            authority: [],
+        )),
+        ("datastar", Published(package: "hirsel.ai/datastar", major: 3,
+            root: "@DATASTAR_ROOT@", locator: Archive("datastar.hpkg"), authority: [])),
+    ],
+    build: Some(Build(root_limit: Some(1073741824))),
+    program: Some(Program(module: Some("main"))),
+    description: Some("A Rocket component with one-shot Datastar responses"),
+)

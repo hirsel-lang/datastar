@@ -1,0 +1,108 @@
+pub type Plugin =
+    Text
+    | Show
+    | Init
+    | Effect
+    | Class
+    | Signals
+    | Computed
+    | Attr
+    | Style
+    | OnIntersect
+    | OnInterval
+    | OnSignalPatch
+    | JsonSignals
+
+pub type Keyed = Class | Signals | Computed | Attr | Style
+
+pub type SignalAttr = Bind | Ref | Indicator
+
+pub type Scope = Local | Root
+
+fn keyed(prefix: String, key: html.Name, scope: Scope) -> html.DataKey {
+    let mut name = string.from(prefix)
+    string.push(mut name, ":")
+    string.push(mut name, html.name_text(key))
+    if let Root = scope {
+        string.push(mut name, "__root")
+    }
+    option.unwrap(html.data_key(take name))
+}
+
+pub fn on(mut a: html.Attrs, event: html.Name, build: scoped fn(mut html.Expr)) {
+    html.data_expression(mut a, keyed("on", event, Local), build)
+}
+
+pub fn ds(mut a: html.Attrs, plugin: Plugin, build: scoped fn(mut html.Expr)) {
+    let name = match plugin {
+        Text => "text",
+        Show => "show",
+        Init => "init",
+        Effect => "effect",
+        Class => "class",
+        Signals => "signals",
+        Computed => "computed",
+        Attr => "attr",
+        Style => "style",
+        OnIntersect => "on-intersect",
+        OnInterval => "on-interval",
+        OnSignalPatch => "on-signal-patch",
+        JsonSignals => "json-signals",
+    }
+    html.data_expression(mut a, option.unwrap(html.data_key(string.from(name))), build)
+}
+
+pub fn ds_key(mut a: html.Attrs, which: Keyed, key: html.Name, scope: Scope, build: scoped fn(
+    mut html.Expr)) {
+    let prefix = match which {
+        Class => "class",
+        Signals => "signals",
+        Computed => "computed",
+        Attr => "attr",
+        Style => "style"
+    }
+    html.data_expression(mut a, keyed(prefix, key, scope), build)
+}
+
+pub fn signal(mut a: html.Attrs, which: SignalAttr, key: html.Name, scope: Scope) {
+    let prefix = match which {
+        Bind => "bind",
+        Ref => "ref",
+        Indicator => "indicator"
+    }
+    html.data_value(mut a, keyed(prefix, key, scope), "")
+}
+
+/// A Rocket-local JavaScript identifier. Attribute keys have a different grammar.
+pub opaque type LocalSignal {
+    name: FrozenBytes
+}
+
+pub fn local_signal(take name: FrozenBytes) -> Option[LocalSignal] {
+    {
+        let raw = bytebuf.as_bytes(name)
+        if list.len(raw) == 0 {
+            return None
+        }
+        for i in 0u64 .. list.len(raw) {
+            let c = raw[i]
+            if !(int.is_ascii_alpha(c) || c == b'_' || (i > 0 && int.is_ascii_digit(c))) {
+                return None
+            }
+        }
+    }
+    Some(LocalSignal(name: take name))
+}
+
+pub fn scoped_signal(mut e: html.Expr, key: LocalSignal) {
+    html.js(mut e, b"$$")
+    html.js(mut e, key.name)
+}
+
+pub fn ignore(mut a: html.Attrs) {
+    html.data_value(mut a, option.unwrap(html.data_key("ignore")), "")
+}
+
+pub fn ignore_morph(mut a: html.Attrs) {
+    html.data_value(mut a, option.unwrap(html.data_key("ignore-morph")), "")
+}

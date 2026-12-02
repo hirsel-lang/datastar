@@ -5,7 +5,7 @@ with open(sys.argv[1], encoding="utf-8") as source:
     card = json.load(source)
 
 packages = card["packages"]
-datastar = [p for p in packages if p["id"] == "hirsel.ai/datastar@2"]
+datastar = [p for p in packages if p["id"] == "hirsel.ai/datastar@3"]
 if len(datastar) != 1:
     raise SystemExit("expected one packed datastar binding")
 package = datastar[0]["card"]

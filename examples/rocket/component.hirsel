@@ -1,0 +1,116 @@
+pub type Detail: codec {
+    label: String
+}
+
+pub type Sample {
+    caption: String,
+    amount: f64,
+    enabled: bool,
+    stamp: std.time.Timestamp,
+    payload: Detail,
+    series: List[f64],
+    detail: Detail,
+    size: String
+}
+
+pub fn panel() -> datastar.Component[Sample] {
+    let payload_format: std.json.Format[Detail] = result.unwrap(std.json.typed())
+    let details: List[datastar.Field[Detail]] =[datastar.field("label", datastar.string_prop(), fn(
+        d: Detail) -> String {
+        string.from(d.label)
+    })]
+    let fields: List[datastar.Field[Sample]] =[datastar.field("caption", datastar.string_prop(), fn(
+        p: Sample) -> String {
+        string.from(p.caption)
+    }), datastar.field("amount", datastar.number_prop(), fn(p: Sample) -> f64 {
+        p.amount
+    }), datastar.field("enabled", datastar.bool_prop(), fn(p: Sample) -> bool {
+        p.enabled
+    }), datastar.field("stamp", datastar.date_prop(), fn(p: Sample) -> std.time.Timestamp {
+        p.stamp
+    }), datastar.field("payload", datastar.json_prop(take payload_format), fn(p: Sample) -> Detail {
+        clone(p.payload)
+    }), datastar.field("series", datastar.array_prop(datastar.number_prop()), fn(p: Sample) -> List[
+        f64] {
+        clone(p.series)
+    }), datastar.field("detail", datastar.object_prop(take details), fn(p: Sample) -> Detail {
+        clone(p.detail)
+    }), datastar.field("size", datastar.one_of(datastar.string_prop(),["small", "large"]), fn(
+        p: Sample) -> String {
+        string.from(p.size)
+    })]
+    datastar.component(option.unwrap(html.custom_tag("sample-panel")), Light, Children, take fields)
+}
+
+fn key(v: String) -> html.Name {
+    option.unwrap(html.name(v))
+}
+
+pub fn id(mut a: html.Attrs, name: String) {
+    html.set_id(mut a, option.unwrap(html.id(string.from(name))))
+}
+
+pub fn content(mut h: html.Writer) {
+    html.div(mut h, fn(mut a) {
+        datastar.ds_key(mut a, Signals, key("count__ifmissing"), Local, fn(mut e) {
+            html.js(mut e, b"0")
+        })
+    }, fn(mut w) {
+        controls(mut w)
+    })
+}
+
+fn controls(mut h: html.Writer) {
+    html.button(mut h, fn(mut a) {
+        id(mut a, "increment")
+        datastar.on(mut a, key("click"), fn(mut e) {
+            datastar.scoped_signal(mut e, option.unwrap(datastar.local_signal(b"count")))
+            html.js(mut e, b"++")
+        })
+        datastar.ds(mut a, Text, fn(mut e) {
+            html.js(mut e, b"$$count")
+        })
+    }, html.empty)
+    html.span(mut h, fn(mut a) {
+        id(mut a, "caption")
+        datastar.ds(mut a, Text, fn(mut e) {
+            html.js(mut e, b"$$props.caption")
+        })
+    }, html.empty)
+    html.input(mut h, fn(mut a) {
+        id(mut a, "global-input")
+        datastar.signal(mut a, Bind, key("message"), Root)
+    })
+    html.canvas(mut h, fn(mut a) {
+        id(mut a, "owned")
+    }, html.empty)
+}
+
+pub fn sample(updated: bool) -> Sample {
+    Sample(caption: if updated {
+        "updated"
+    } else {
+        "<sample>&\""
+    }, amount: 0.0 - 12.5, enabled: !updated, stamp: option.unwrap(std.time.from_unix_ms(
+        1700000000123)), payload: Detail(label: "payload"), series: [0.5, 2.0], detail: Detail(
+        label: "<detail>"), size: "large")
+}
+
+pub fn panel_region(mut h: html.Writer, c: datastar.Component[Sample], updated: bool) {
+    html.section(mut h, fn(mut a) {
+        id(mut a, "region")
+    }, fn(mut w) {
+        datastar.instance(mut w, c, sample(updated), fn(mut a) {
+            id(mut a, "panel")
+        }, html.empty)
+        html.canvas(mut w, fn(mut a) {
+            id(mut a, "protected")
+            datastar.ignore_morph(mut a)
+            html.num(mut a, Width, if updated {
+                8
+            } else {
+                4
+            })
+        }, html.empty)
+    })
+}

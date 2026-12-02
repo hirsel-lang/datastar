@@ -82,7 +82,7 @@ fn signal_text_cannot_leave_its_json_string() -> Result[(), ()] {
     datastar.set_text(mut s, "note", "</script>\"\\\n&")
     datastar.set_bool(mut s, "sent", true)
     datastar.set_u64(mut s, "ticket", 7)
-    let got = datastar.patch_signals(take s)
+    let got = datastar.patch_signals(take s, false)
     let want =
         b"event: datastar-patch-signals\ndata: signals {\"note\":\"\\u003c/script\\u003e\\u0022\\u005c\\u000a\\u0026\",\"sent\":true,\"ticket\":7}\n\n"
     if got != want {

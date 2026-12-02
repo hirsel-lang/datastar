@@ -135,6 +135,21 @@ fn command(n: Net, c: Clock, addr: Addr, target: String, stream: String, p: u64,
     list.push(mut headers, header("Authorization", b"Bearer dispatcher"))
     list.push(mut headers, header("Idempotency-Key", string.as_bytes(key)))
     let mut client = dial(n, c, addr, "POST", target, take headers)?
+    {
+        let head = std.http_client.head(client)
+        let mut event_stream = false
+        let mut no_store = false
+        for i in 0u64 .. std.http_client.field_count(head) {
+            let (name, value) = option.unwrap(std.http_client.field_at(head, i))
+            if std.http1.equal_ascii(name, b"content-type") {
+                event_stream = value == b"text/event-stream"
+            }
+            if std.http1.equal_ascii(name, b"cache-control") {
+                no_store = value == b"no-store"
+            }
+        }
+        assert(event_stream && no_store)
+    }
     let mut body: Bytes = list.with_capacity(4096u64)
     while result.unwrap(std.http_client.read(mut client, mut body)) != 0u64 {}
     std.http_client.close(take client)

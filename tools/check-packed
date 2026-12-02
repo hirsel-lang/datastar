@@ -5,11 +5,12 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 example="$root/examples/dispatch"
 "$root/tools/prepare-example"
-hirsel test "$example" --locked --rerun --test-timeout 300 -j 2
+hirsel test "$example" --locked --backend cranelift,llvm --rerun --test-timeout 300 -j 2
 graph=$(grep -E '^(id|source) = ' "$example/hirsel.lock" | paste -d' ' - - | sort)
-wanted='id = "hirsel.ai/datastar@2" source = "archive:datastar.hpkg"
+wanted='id = "hirsel.ai/datastar@3" source = "archive:datastar.hpkg"
 id = "hirsel.ai/h2@4" source = "via:runner@1"
-id = "hirsel.ai/html@1" source = "git:https://github.com/hirsel-lang/html#112e9845314a8b974e8e2ec440c7c68e38e5a947"
+id = "hirsel.ai/html@2" source = "git:https://github.com/hirsel-lang/html#24b79460b51c41749e8c92c9486e292a40bb70c3"
+id = "hirsel.ai/s3@1" source = "via:runner@1"
 id = "local/dispatch@1" source = "member:."
 id = "runner@1" source = "toolchain"
 id = "std@1" source = "toolchain"

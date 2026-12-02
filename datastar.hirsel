@@ -64,7 +64,6 @@ fn refusal(why: html.Error) -> String {
         Expression => "datastar: html refused a Datastar expression",
         Style => "datastar: html refused a style",
         Script => "datastar: html refused a script or style body",
-        DataName => "datastar: html refused a data- name Datastar reads as a plugin",
         UrlPart => "datastar: html refused a URL part",
     }
 }
@@ -306,7 +305,13 @@ pub fn render(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: B
 }
 
 fn single_event(take name: String, data: Bytes) -> Bytes {
-    let mut out = std.sse.buffer(string.byte_len(name) + list.len(data) + 16)
+    let mut prefixes = 0u64
+    for c in data {
+        if c == 10u8 {
+            prefixes += 6
+        }
+    }
+    let mut out = std.sse.buffer(string.byte_len(name) + list.len(data) + prefixes + 16)
     result.unwrap(std.sse.event(mut out, Some(take name), None, data))
     std.sse.into_bytes(take out)
 }
@@ -402,10 +407,30 @@ pub fn set_bool(mut s: Signals, name: String, value: bool) {
     }
 }
 
+/// Remove a signal from the browser's store.
+pub fn unset(mut s: Signals, name: String) {
+    member(mut s, name)
+    list.append(mut s.out, b"null")
+}
+
+/// Encode arrays, records and other typed signal values using the caller's JSON format.
+pub fn set_json[T](mut s: Signals, name: String, format: std.json.Format[T], value: T) -> Result[(),
+    std.json.TypedWriteError] {
+    let mut encoded = string.new()
+    let mut scratch: Bytes = list.new()
+    std.json.push_typed(mut encoded, format, value, mut scratch)?
+    member(mut s, name)
+    list.append(mut s.out, string.as_bytes(encoded))
+    Ok(())
+}
+
 /// One `datastar-patch-signals` event for the response to the command that owns it.
-pub fn patch_signals(take s: Signals) -> Bytes {
+pub fn patch_signals(take s: Signals, only_if_missing: bool) -> Bytes {
     let Signals(out: take body) = take s
     let mut data: Bytes = list.new()
+    if only_if_missing {
+        line(mut data, b"onlyIfMissing ", "true")
+    }
     list.append(mut data, b"signals ")
     if list.len(body) == 0 {
         list.append(mut data, b"{")
@@ -416,11 +441,9 @@ pub fn patch_signals(take s: Signals) -> Bytes {
     single_event("datastar-patch-signals", data)
 }
 
-/// The reply to a Datastar command: an event-stream body holding one signal patch. Send it
-/// from the handler that ran the command, never on the subscription, so another caller's
-/// write cannot clear this browser's draft.
-pub fn reply(status: u16, take s: Signals) -> Result[std.http.Response, std.http.ResponseError] {
-    let mut response = std.http.response(status, patch_signals(take s), false)?
+fn event_reply(status: u16, take event: Bytes) -> Result[std.http.Response,
+    std.http.ResponseError] {
+    let mut response = std.http.response(status, take event, false)?
     std.http.header(mut response, b"Content-Type", b"text/event-stream")?
     std.http.header(mut response, b"Cache-Control", b"no-store")?
     Ok(take response)

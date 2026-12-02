@@ -1,0 +1,111 @@
+pub type PatchMode = Outer | Inner | Replace | Prepend | Append | Before | After | Remove
+
+pub type Namespace = Html | Svg | Mathml
+
+pub opaque type Selector {
+    text: String
+}
+
+/// A CSS selector supplied by the caller, confined to a single SSE field.
+pub fn selector(take text: String) -> Option[Selector] {
+    if text == "" {
+        return None
+    }
+    for c in string.as_bytes(text) {
+        if c < 32u8 || c == 127u8 {
+            return None
+        }
+    }
+    Some(Selector(text: take text))
+}
+
+pub type PatchOptions {
+    selector: Option[Selector],
+    mode: PatchMode,
+    namespace: Namespace,
+    view_transition: bool,
+    transition_selector: Option[Selector]
+}
+
+pub fn patch_options() -> PatchOptions {
+    PatchOptions(selector: None, mode: Outer, namespace: Html, view_transition: false,
+        transition_selector: None)
+}
+
+pub type PatchError = MissingSelector | Render(html.Error) | Http(std.http.ResponseError)
+
+fn line(mut data: Bytes, key: Bytes, value: String) {
+    list.append(mut data, key)
+    list.append(mut data, string.as_bytes(value))
+    list.push(mut data, b'\n')
+}
+
+pub fn patch_elements(opts: PatchOptions, body: scoped fn(mut html.Writer)) -> Result[Bytes,
+    PatchError] {
+    let mut data: Bytes = list.new()
+    let mode = match opts.mode {
+        Outer => "outer",
+        Inner => "inner",
+        Replace => "replace",
+        Prepend => "prepend",
+        Append => "append",
+        Before => "before",
+        After => "after",
+        Remove => "remove",
+    }
+    if let Some(target) = opts.selector {
+        line(mut data, b"selector ", target.text)
+    } else if mode != "outer" && mode != "replace" {
+        return Error(MissingSelector)
+    }
+    if mode != "outer" {
+        line(mut data, b"mode ", mode)
+    }
+    match opts.namespace {
+        Html => {},
+        Svg => {
+            line(mut data, b"namespace ", "svg")
+        },
+        Mathml => {
+            line(mut data, b"namespace ", "mathml")
+        },
+    }
+    if opts.view_transition {
+        line(mut data, b"useViewTransition ", "true")
+    }
+    if let Some(target) = opts.transition_selector {
+        line(mut data, b"viewTransitionSelector ", target.text)
+    }
+    list.append(mut data, b"elements ")
+    html.render(mut data, body) ?=> |e| Render(e)
+    Ok(single_event("datastar-patch-elements", data))
+}
+
+pub fn elements_reply(status: u16, opts: PatchOptions, body: scoped fn(mut html.Writer)) -> Result[
+    std.http.Response, PatchError] {
+    let data = patch_elements(opts, body)?
+    let response = event_reply(status, take data) ?=> |e| Http(e)
+    Ok(take response)
+}
+
+pub fn signals_reply(status: u16, take values: Signals, only_if_missing: bool) -> Result[
+    std.http.Response, std.http.ResponseError] {
+    event_reply(status, patch_signals(take values, only_if_missing))
+}
+
+pub type BrowserModule = Runtime | Registration
+
+pub fn module_reply(which: BrowserModule) -> Result[std.http.Response, std.http.ResponseError] {
+    let body = match which {
+        Runtime => ROCKET_JS,
+        Registration => REGISTER_JS
+    }
+    let mut response = std.http.response_frozen(200u16, take body, false)?
+    std.http.header(mut response, b"Content-Type", b"text/javascript; charset=utf-8")?
+    Ok(take response)
+}
+
+/// Load register.js from the caller's mount. It imports its sibling datastar-rocket.js.
+pub fn mount(mut h: html.Writer, registration: html.ResourceUrl) {
+    html.script_src(mut h, registration, Module)
+}

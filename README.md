@@ -29,7 +29,7 @@ answer. It sends:
 - **A withdrawal when authority ends.** When the Caller's credential expires or
   is revoked, Runner sends `datastar.withdrawal`: the region with nothing in
   it and `data-withdrawn` set. Private HTML leaves the page.
-- **Signals only as the reply to a command.** `datastar.reply` answers the
+- **Signals only as the reply to a command.** `datastar.signals_reply` answers the
   request that ran a command with one `datastar-patch-signals` event. Signals
   never travel on the subscription, so another caller's write cannot clear this
   browser's draft.
@@ -45,6 +45,37 @@ writes no CR or LF, so every fragment is one SSE `data:` line.
 Runner enforces the route's allowance. A render that exceeds it is refused
 before headers with `503 {"refused":"reset"}` on the first image, or ends the
 stream on a later one, and the browser's reconnect starts from a complete.
+
+## Rocket components
+
+Define a record for the host props. Each `datastar.field` pairs a browser codec
+with a typed getter on the record. Pass these fields to `datastar.component`.
+Use the resulting component in both `declare` (its template) and `instance`
+(its custom element). See [the complete component](examples/rocket/component.hirsel).
+
+The eight codec constructors cover strings, finite binary64 numbers, booleans,
+millisecond timestamps, typed JSON, arrays, shaped objects and literal choices.
+A true boolean emits a present attribute. False omits it. The JSON codec refuses
+a top-level null because upstream decodes it as an empty object.
+
+Serve `module_reply(Runtime)` as `datastar-rocket.js` and
+`module_reply(Registration)` as `register.js` in the same directory. Pass the
+registration URL to `datastar.mount`. Both modules ship inside the package.
+The registration module implements the package's `<template data-rocket:tag-name>`
+syntax through the upstream `rocket(tag, options)` API. It exposes decoded props
+as `$$props` and leaves other `$$` signals to the component. Choose open or
+closed shadow DOM, or light DOM. Morph ownership can cover the host, its
+children, or neither. Set `ignore_morph` on both versions of a DOM node to
+preserve it through a morph. A `Root` signal binding emits `__root`.
+
+## One-shot HTTP responses
+
+`elements_reply(status, options, body)` accepts a typed HTML writer.
+`patch_options()` selects outer morphing by ID. Set a checked selector for
+inner, before, after, append, prepend or remove. Options also carry the
+namespace, view transition and transition selector. `signals_reply(status,
+signals, only_if_missing)` sends one signal patch. Both return a finite
+`text/event-stream` response with `Cache-Control: no-store`.
 
 ## Example
 
@@ -66,11 +97,11 @@ fn draw(part: datastar.Part, mut el: datastar.Element) {
             datastar.div(mut el, scoped fn(mut a: html.Attrs) {
                 html.class(mut a, "ticket")
                 html.data_u64(mut a, TICKET, ticket.id)
-                html.on(mut a, CLICK, scoped fn(mut e: html.Expr) {
+                datastar.on(mut a, CLICK, scoped fn(mut e: html.Expr) {
                     html.js(mut e, b"$_sel = ")
                     html.js_u64(mut e, ticket.id)
                 })
-                html.ds_key(mut a, Class, SELECTED, scoped fn(mut e: html.Expr) {
+                datastar.ds_key(mut a, Class, SELECTED, Local, scoped fn(mut e: html.Expr) {
                     html.js(mut e, b"$_sel == ")
                     html.js_u64(mut e, ticket.id)
                 })
@@ -172,6 +203,12 @@ It then checks the dependency graph and that the package reaches no authority.
 drives two real browsers through the board with Playwright: collaboration,
 restricted disclosure in the DOM and in the raw stream bytes, repair after a cut
 link, the unsent draft, slow delivery and credential expiry.
+
+Run `tools/check-rocket` with `PLAYWRIGHT` pointing to a project containing
+`playwright-core`. Set `CHROMIUM` to use a sandboxed system Chrome. The check
+builds the example against a fresh package archive and binds a loopback port.
+It checks all eight prop types, two canvas bitmaps, a local signal, a root
+binding and both one-shot responses in Chromium.
 
 ## Toolchain
 

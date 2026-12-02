@@ -1,0 +1,111 @@
+fn given[T](v: Option[T]) -> bool {
+    match v {
+        Some(_) => true,
+        None => false,
+    }
+}
+
+@test
+fn prop_attribute_wire() -> Result[(), ()] {
+    let c = fixture.panel()
+    let mut out: Bytes = list.new()
+    result.unwrap(html.render(mut out, fn(mut h) {
+        datastar.instance(mut h, c, fixture.sample(false), html.plain, html.empty)
+        datastar.instance(mut h, c, fixture.sample(true), html.plain, html.empty)
+    }))
+    let want =
+        b"<sample-panel caption=\"&lt;sample&gt;&amp;&quot;\" amount=\"-12.5\" enabled=\"\" stamp=\"2023-11-14T22:13:20.123Z\" payload=\"{&quot;label&quot;:&quot;payload&quot;}\" series=\"[0.5,2]\" detail=\"{&quot;label&quot;:&quot;&lt;detail&gt;&quot;}\" size=\"large\"></sample-panel><sample-panel caption=\"updated\" amount=\"-12.5\" stamp=\"2023-11-14T22:13:20.123Z\" payload=\"{&quot;label&quot;:&quot;payload&quot;}\" series=\"[0.5,2]\" detail=\"{&quot;label&quot;:&quot;&lt;detail&gt;&quot;}\" size=\"large\"></sample-panel>"
+    if out != want {
+        fail(result.unwrap(string.from_utf8(take out)))
+    }
+    Ok(())
+}
+
+@test
+fn scoped_directives_and_keys() -> Result[(), ()] {
+    assert(!given(datastar.local_signal(b"x.y")) && !given(datastar.local_signal(b"x'")))
+    let mut out: Bytes = list.new()
+    result.unwrap(html.render(mut out, fn(mut h) {
+        html.div(mut h, fn(mut a) {
+            datastar.on(mut a, option.unwrap(html.name("keydown__window")), fn(mut e) {
+                datastar.scoped_signal(mut e, option.unwrap(datastar.local_signal(b"count")))
+                html.js(mut e, b" = ")
+                html.js_str(mut e, "<$")
+            })
+            datastar.signal(mut a, Bind, option.unwrap(html.name("search")), Root)
+            datastar.ignore(mut a)
+            datastar.ignore_morph(mut a)
+        }, html.empty)
+    }))
+    assert(out ==
+        b"<div data-on:keydown__window=\"$$count = '\\u003c\\u0024'\" data-bind:search__root=\"\" data-ignore=\"\" data-ignore-morph=\"\"></div>")
+    Ok(())
+}
+
+@test
+fn patch_options_frame_each_field() -> Result[(), ()] {
+    assert(!given(datastar.selector("#a\r\nevent: other")))
+    let mut opts = datastar.patch_options()
+    opts.mode = Inner
+    if let Error(MissingSelector) = datastar.patch_elements(opts, html.empty) {} else {
+        fail("missing selector")
+    }
+    let modes: List[(datastar.PatchMode, String)] =[(Inner, "inner"), (Replace, "replace"), (
+        Prepend, "prepend"), (Append, "append"), (Before, "before"), (After, "after"), (Remove,
+        "remove")]
+    for (mode, spelling) in modes {
+        opts.mode = mode
+        opts.selector = datastar.selector("#list")
+        opts.namespace = Svg
+        opts.view_transition = true
+        opts.transition_selector = datastar.selector("main")
+        let got = result.unwrap(datastar.patch_elements(opts, fn(mut h) {
+            html.text(mut h, "<\n")
+        }))
+        let mut want = string.from(
+            "event: datastar-patch-elements\ndata: selector #list\ndata: mode ")
+        string.push(mut want, spelling)
+        string.push(mut want,
+            "\ndata: namespace svg\ndata: useViewTransition true\ndata: viewTransitionSelector main\ndata: elements &lt;&#10;\n\n")
+        assert(got == string.as_bytes(want))
+    }
+    let mut s = datastar.signals()
+    datastar.set_bool(mut s, "open", true)
+    assert(datastar.patch_signals(take s, true) ==
+        b"event: datastar-patch-signals\ndata: onlyIfMissing true\ndata: signals {\"open\":true}\n\n")
+    Ok(())
+}
+
+@test
+fn upstream_bundle_digest() -> Result[(), ()] {
+    let digest = std.sha256.hash(bytebuf.as_bytes(datastar.ROCKET_JS))
+    let mut text = string.new()
+    std.hex.encode(mut text, bytebuf.view_inline(digest, 0, 32))
+    assert(text == "9a79a02152dcb1fed31a8bb5352bc807fdf29f7ceb2e2c02732c9f9730ea5f93")
+    Ok(())
+}
+
+@test
+fn literal_choices_and_camel_case_fields() -> Result[(), ()] {
+    let fields: List[datastar.Field[()]] =[datastar.field("HTTP2Port", datastar.one_of(
+        datastar.number_prop(),[3.0, 5.0]), fn(_row: ()) -> f64 {
+        5.0
+    }), datastar.field("isReady", datastar.one_of(datastar.bool_prop(),[false, true]), fn(
+        _row: ()) -> bool {
+        false
+    })]
+    let c = datastar.component(option.unwrap(html.custom_tag("net-port")), Closed, Host,
+        take fields)
+    let mut out: Bytes = list.new()
+    result.unwrap(html.render(mut out, fn(mut h) {
+        datastar.instance(mut h, c, (), html.plain, html.empty)
+    }))
+    assert(out == b"<net-port http-2-port=\"5\" is-ready=\"false\"></net-port>")
+    let mut s = datastar.signals()
+    let format: std.json.Format[List[String]] = result.unwrap(std.json.typed())
+    result.unwrap(datastar.set_json(mut s, "rows", format,["new", "old"]))
+    datastar.unset(mut s, "former")
+    assert(datastar.patch_signals(take s, false) ==
+        b"event: datastar-patch-signals\ndata: signals {\"rows\":[\"new\",\"old\"],\"former\":null}\n\n")
+    Ok(())
+}

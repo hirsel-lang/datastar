@@ -1,3 +1,5 @@
 # Notices
 
-[examples/dispatch/web/datastar.js](examples/dispatch/web/datastar.js) is the Datastar 1.0.5 browser bundle, unmodified. Datastar is copyright Star Federation and distributed under the MIT License. See the [upstream source and license](https://github.com/starfederation/datastar/tree/v1.0.5). The package itself contains no Datastar code: it writes the event format the [Datastar SSE reference](https://data-star.dev/reference/sse_events) defines.
+`web/datastar-rocket.js` is the unmodified Datastar v1.0.5 Rocket bundle. Its
+SHA-256 is `9a79a02152dcb1fed31a8bb5352bc807fdf29f7ceb2e2c02732c9f9730ea5f93`.
+The accompanying MIT license is in `web/LICENSE.md`. [Upstream bundle](https://github.com/starfederation/datastar/blob/v1.0.5/bundles/datastar-rocket.js)

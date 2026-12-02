@@ -1,0 +1,265 @@
+/// A browser codec description and its matching Hirsel encoder.
+pub opaque type PropCodec[T] {
+    schema: String,
+    encode: own fn(T) -> String,
+    quote_nested: bool,
+    presence: bool
+}
+
+pub fn string_prop() -> PropCodec[String] {
+    PropCodec(schema: "\"string\"", encode: fn(s: String) -> String {
+        string.from(s)
+    }, quote_nested: true, presence: false)
+}
+
+pub fn number_prop() -> PropCodec[f64] {
+    PropCodec(schema: "\"number\"", encode: fn(n: f64) -> String {
+        if !float.is_finite(n) {
+            fail("Rocket number must be finite")
+        }
+        let mut out = string.new()
+        float.push_f64(mut out, n)
+        take out
+    }, quote_nested: false, presence: false)
+}
+
+pub fn bool_prop() -> PropCodec[bool] {
+    PropCodec(schema: "\"bool\"", encode: fn(v: bool) -> String {
+        if v {
+            "true"
+        } else {
+            "false"
+        }
+    }, quote_nested: false, presence: true)
+}
+
+pub fn date_prop() -> PropCodec[std.time.Timestamp] {
+    PropCodec(schema: "\"date\"", encode: fn(t: std.time.Timestamp) -> String {
+        if std.time.subsec_nanos(t) % 1000000u32 != 0u32 {
+            fail("Rocket Date requires millisecond precision")
+        }
+        let mut out = string.new()
+        result.unwrap(std.time.push_rfc3339(mut out, t, 0, 3))
+        take out
+    }, quote_nested: true, presence: false)
+}
+
+/// The format selects the Hirsel type and its JSON representation. Rocket maps null to {}.
+pub fn json_prop[T](take format: std.json.Format[T]) -> PropCodec[T] {
+    PropCodec(schema: "\"json\"", encode: fn(value: T) -> String {
+        let mut out = string.new()
+        let mut scratch: Bytes = list.new()
+        result.unwrap(std.json.push_typed(mut out, format, value, mut scratch))
+        if out == "null" {
+            fail("Rocket JSON maps null to an empty object")
+        }
+        take out
+    }, quote_nested: true, presence: false)
+}
+
+fn nested[T](mut out: String, codec: PropCodec[T], value: T) {
+    let encoded = (codec.encode)(value)
+    if codec.quote_nested {
+        std.json.push_quoted(mut out, encoded)
+    } else {
+        string.push(mut out, encoded)
+    }
+}
+
+pub fn array_prop[T](take item: PropCodec[T]) -> PropCodec[List[T]] {
+    let mut schema = string.from("[\"array\",")
+    string.push(mut schema, item.schema)
+    string.push(mut schema, "]")
+    PropCodec(schema: take schema, encode: fn(values: List[T]) -> String {
+        let mut out = string.from("[")
+        for i in 0u64 .. list.len(values) {
+            if i != 0 {
+                string.push(mut out, ",")
+            }
+            nested(mut out, item, values[i])
+        }
+        string.push(mut out, "]")
+        take out
+    }, quote_nested: false, presence: false)
+}
+
+/// A literal oneOf over a single string, number or boolean wire type.
+pub fn one_of[T](take scalar: PropCodec[T], choices: List[T]) -> PropCodec[T] {
+    if scalar.schema != "\"string\"" && scalar.schema != "\"bool\"" && scalar.schema !=
+        "\"number\"" {
+        fail("Rocket literal choices require a string, bool or number codec")
+    }
+    if list.len(choices) == 0 {
+        fail("Rocket oneOf needs a choice")
+    }
+    let mut schema = string.from("[\"oneOf\"")
+    let mut allowed: List[String] = list.new()
+    for choice in choices {
+        string.push(mut schema, ",")
+        let wire = (scalar.encode)(choice)
+        if scalar.quote_nested {
+            std.json.push_quoted(mut schema, wire)
+        } else {
+            string.push(mut schema, wire)
+        }
+        list.push(mut allowed, take wire)
+    }
+    string.push(mut schema, "]")
+    let quote_nested = scalar.quote_nested
+    PropCodec(schema: take schema, encode: fn(v: T) -> String {
+        let wire = (scalar.encode)(v)
+        for choice in allowed {
+            if choice == wire {
+                return take wire
+            }
+        }
+        fail("value outside Rocket oneOf")
+    }, quote_nested, presence: false)
+}
+
+/// A field ties a single browser property to a typed getter on the server record.
+pub opaque type Field[T] {
+    name: String,
+    schema: String,
+    key: html.CustomProperty,
+    presence: bool,
+    quote_nested: bool,
+    encode: own fn(T) -> String
+}
+
+// Rocket v1.0.5 utils/text.ts: acronym boundaries, letter/digit boundaries,
+// and underscore runs become hyphens before ASCII lowercasing.
+fn attribute_name(name: String) -> String {
+    let raw = string.as_bytes(name)
+    let mut out: Bytes = list.new()
+    for i in 0u64 .. list.len(raw) {
+        let c = raw[i]
+        if !(int.is_ascii_alpha(c) || int.is_ascii_digit(c) || c == b'_' || c == b'-') {
+            fail("invalid Rocket field name")
+        }
+        if c == b'_' {
+            if i == 0 || raw[i - 1] != b'_' {
+                list.push(mut out, b'-')
+            }
+        } else {
+            if i > 0 {
+                let prev = raw[i - 1]
+                let upper = c >= b'A' && c <= b'Z'
+                let next_lower = i + 1 < list.len(raw) && raw[i + 1] >= b'a' && raw[i + 1] <= b'z'
+                if (upper && ((prev >= b'a' && prev <= b'z') || (prev >= b'A' && prev <= b'Z' &&
+                    next_lower))) || (int.is_ascii_alpha(prev) && int.is_ascii_digit(c)) ||
+                    (int.is_ascii_digit(prev) && int.is_ascii_alpha(c)) {
+                    list.push(mut out, b'-')
+                }
+            }
+            list.push(mut out, int.to_ascii_lower(c))
+        }
+    }
+    result.unwrap(string.from_utf8(take out))
+}
+
+pub fn field[T, V](take name: String, take codec: PropCodec[V], take get: own fn(T) -> V) -> Field[
+    T] {
+    let key = option.unwrap(html.custom_property(attribute_name(name)))
+    Field(name: take name, schema: string.from(codec.schema), key: take key,
+        presence: codec.presence, quote_nested: codec.quote_nested, encode: fn(record: T) ->
+        String {
+        (codec.encode)(get(record))
+    })
+}
+
+fn fields_schema[T](fields: List[Field[T]]) -> String {
+    let mut out = string.from("{")
+    for i in 0u64 .. list.len(fields) {
+        for j in 0u64 .. i {
+            if attribute_name(fields[i].name) == attribute_name(fields[j].name) {
+                fail("duplicate Rocket field")
+            }
+        }
+        if i != 0 {
+            string.push(mut out, ",")
+        }
+        std.json.push_quoted(mut out, fields[i].name)
+        string.push(mut out, ":")
+        string.push(mut out, fields[i].schema)
+    }
+    string.push(mut out, "}")
+    take out
+}
+
+pub fn object_prop[T](take fields: List[Field[T]]) -> PropCodec[T] {
+    let mut schema = string.from("[\"object\",")
+    string.push(mut schema, fields_schema(fields))
+    string.push(mut schema, "]")
+    PropCodec(schema: take schema, encode: fn(record: T) -> String {
+        let mut out = string.from("{")
+        for i in 0u64 .. list.len(fields) {
+            if i != 0 {
+                string.push(mut out, ",")
+            }
+            std.json.push_quoted(mut out, fields[i].name)
+            string.push(mut out, ":")
+            let wire = (fields[i].encode)(record)
+            if fields[i].quote_nested {
+                std.json.push_quoted(mut out, wire)
+            } else {
+                string.push(mut out, wire)
+            }
+        }
+        string.push(mut out, "}")
+        take out
+    }, quote_nested: false, presence: false)
+}
+
+pub type DomMode = Open | Closed | Light
+
+pub type MorphOwnership = Neither | Host | Children
+
+pub opaque type Component[T] {
+    tag: html.CustomTag,
+    fields: List[Field[T]],
+    manifest: String
+}
+
+pub fn component[T](take tag: html.CustomTag, mode: DomMode, ownership: MorphOwnership,
+    take fields: List[Field[T]]) -> Component[T] {
+    let mut manifest = string.from("{\"mode\":")
+    std.json.push_quoted(mut manifest, match mode {
+        Open => "open",
+        Closed => "closed",
+        Light => "light"
+    })
+    string.push(mut manifest, ",\"ignoredByMorph\":")
+    string.push(mut manifest, match ownership {
+        Neither => "false",
+        Host => "true",
+        Children => "\"children\""
+    })
+    string.push(mut manifest, ",\"props\":")
+    string.push(mut manifest, fields_schema(fields))
+    string.push(mut manifest, "}")
+    Component(tag: take tag, fields: take fields, manifest: take manifest)
+}
+
+pub fn declare[T](mut h: html.Writer, c: Component[T], body: scoped fn(mut html.Writer)) {
+    let mut key = string.from("rocket:")
+    string.push(mut key, html.tag_name(c.tag))
+    let marker = option.unwrap(html.data_key(take key))
+    html.template(mut h, scoped fn(mut a: html.Attrs) {
+        html.data_value(mut a, marker, c.manifest)
+    }, body)
+}
+
+pub fn instance[T](mut h: html.Writer, c: Component[T], value: T, attrs: scoped fn(mut html.Attrs),
+    children: scoped fn(mut html.Writer)) {
+    html.custom_element(mut h, c.tag, scoped fn(mut a: html.CustomAttrs) {
+        for f in c.fields {
+            let wire = (f.encode)(value)
+            if !f.presence {
+                html.property(mut a, f.key, wire)
+            } else if wire == "true" {
+                html.property(mut a, f.key, "")
+            }
+        }
+    }, attrs, children)
+}

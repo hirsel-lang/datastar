@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Build a packed consumer and exercise its HTTP endpoints in headless Chromium."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+example = root / "examples/rocket"
+with tempfile.TemporaryDirectory(prefix="rocket-browser-", dir=os.environ.get("ROCKET_BUILD_DIR", "/tmp")) as directory:
+    work = Path(directory)
+    packed = subprocess.check_output(["hirsel", "pack", root, "--output", work / "datastar.hpkg"], text=True)
+    digest = packed.split()[2]
+    (work / "hirsel.hcfg").write_text((example / "hirsel.hcfg.in").read_text().replace("@DATASTAR_ROOT@", digest))
+    for src in example.glob("*.hirsel"):
+        shutil.copy(src, work)
+    subprocess.run(["hirsel", "lock", work], check=True)
+    executable = work / "serve"
+    subprocess.run(["hirsel", "build", work, "--locked", "-o", executable,
+                    "--grant", "Clock", "--grant", "Stderr", "--grant", "Stdout",
+                    "--grant", "Tasks", "--grant", "Net=Listen 127.0.0.1/32 0-65535"], check=True)
+    with subprocess.Popen([executable], stdout=subprocess.PIPE, text=True) as server:
+        try:
+            url = server.stdout.readline().strip()
+            if not url.startswith("http://127.0.0.1:"):
+                raise RuntimeError(f"server failed to announce its bound address: {url!r}")
+            subprocess.run(["node", example / "browser.mjs", url], check=True)
+        finally:
+            if server.poll() is None:
+                server.terminate()

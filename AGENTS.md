@@ -1,8 +1,6 @@
 # Working in this repository
 
-This is the source of the Hirsel package `hirsel.ai/datastar`. It is one module,
-[datastar.hirsel](datastar.hirsel), with its laws in [laws](laws) and one
-application in [examples/dispatch](examples/dispatch).
+This is the source of the Hirsel package `hirsel.ai/datastar`. The package includes the subscription renderer, Rocket components and one-shot HTTP responses, with laws in [laws](laws) and applications in [examples](examples).
 
 ## Rules
 
@@ -12,15 +10,14 @@ application in [examples/dispatch](examples/dispatch).
 - **Signals answer commands.** Do not send `datastar-patch-signals` on a
   subscription.
 - **The dependency graph uses `hirsel.ai/html`, `std`, `store` and `runner`.**
-  The packed graph includes Runner's pinned `hirsel.ai/h2`. `tools/check-packed`
+  The packed graph includes Runner's pinned `hirsel.ai/h2` and `hirsel.ai/s3`. `tools/check-packed`
   checks the full closure. No client kernel, no generated client.
 - **The image holds slots and keys only.** A row's value is never kept per
   connection.
 - **No compatibility code.** Change the event shape or the image format
   outright. An old image is never read: a new connection starts from a complete.
 - **Reference clones stay outside the checkout**, for example the Datastar
-  source in `/tmp/ref-datastar`. The only vendored file is the browser bundle
-  the example serves, listed in [NOTICES.md](NOTICES.md).
+  source in `/tmp/ref-datastar`. The only vendored file is the upstream Rocket browser bundle, listed in [NOTICES.md](NOTICES.md).
 
 ## Checks
 

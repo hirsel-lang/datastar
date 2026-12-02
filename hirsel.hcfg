@@ -1,19 +1,19 @@
 pkg_v1.Package(
     name: "hirsel.ai/datastar",
-    version: "2.0.0",
+    version: "3.0.0",
     min_hirsel: "0.4.4",
     charge: ChargeV1,
-    sources: [("datastar.hirsel", "datastar")],
+    sources: [("datastar.hirsel", "datastar"), ("directives.hirsel", "datastar"), ("rocket.hirsel", "datastar"), ("patches.hirsel", "datastar"), ("assets.hirsel", "datastar")],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         ("runner", Toolchain(package: "runner", major: 1, authority: [])),
         ("html", Published(
             package: "hirsel.ai/html",
-            major: 1,
-            root: "sha256:1e8aab99ec8de5497a0c5264e8b14de5eaa6341dada302e1843d3acca17f05e8",
+            major: 2,
+            root: "sha256:95786d5dc0c0a20f7821127cabf312f4f09f8fd45d8e9357df3005daf3f193ef",
             locator: Git(
                 url: "https://github.com/hirsel-lang/html",
-                rev: "112e9845314a8b974e8e2ec440c7c68e38e5a947",
+                rev: "24b79460b51c41749e8c92c9486e292a40bb70c3",
                 reference: None,
                 dir: None,
             ),
@@ -21,7 +21,7 @@ pkg_v1.Package(
         )),
     ],
     tests: Some(Tests(
-        sources: [("laws/dom.hirsel", "dom"), ("laws/render.hirsel", "render_laws")],
+        sources: [("examples/rocket/component.hirsel", "fixture"), ("laws/rocket.hirsel", "rocket_laws"), ("laws/dom.hirsel", "dom"), ("laws/render.hirsel", "render_laws")],
         root_limit: Some(67108864),
         grants: [],
         runs: [],

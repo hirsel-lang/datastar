@@ -2,10 +2,10 @@
 version = 2
 
 [[package]]
-id = "hirsel.ai/datastar@2"
-version = "2.0.0"
+id = "hirsel.ai/datastar@3"
+version = "3.0.0"
 source = "member:."
-edges = ["hirsel.ai/html@1", "runner@1", "std@1"]
+edges = ["hirsel.ai/html@2", "runner@1", "std@1"]
 
 [[package]]
 id = "hirsel.ai/h2@4"
@@ -15,16 +15,23 @@ source = "via:runner@1"
 edges = ["std@1"]
 
 [[package]]
-id = "hirsel.ai/html@1"
-version = "1.1.0"
-root = "sha256:1e8aab99ec8de5497a0c5264e8b14de5eaa6341dada302e1843d3acca17f05e8"
-source = "git:https://github.com/hirsel-lang/html#112e9845314a8b974e8e2ec440c7c68e38e5a947"
+id = "hirsel.ai/html@2"
+version = "2.0.0"
+root = "sha256:95786d5dc0c0a20f7821127cabf312f4f09f8fd45d8e9357df3005daf3f193ef"
+source = "git:https://github.com/hirsel-lang/html#24b79460b51c41749e8c92c9486e292a40bb70c3"
+edges = ["std@1"]
+
+[[package]]
+id = "hirsel.ai/s3@1"
+version = "1.0.0"
+root = "sha256:4d56ab6b0314f041cb9911078f6f592d4abc9fe9dbfa0286ce38fd9a95d44e40"
+source = "via:runner@1"
 edges = ["std@1"]
 
 [[package]]
 id = "runner@1"
 source = "toolchain"
-edges = ["hirsel.ai/h2@4", "std@1", "store@1"]
+edges = ["hirsel.ai/h2@4", "hirsel.ai/s3@1", "std@1", "store@1"]
 
 [[package]]
 id = "std@1"
@@ -34,4 +41,4 @@ edges = []
 [[package]]
 id = "store@1"
 source = "toolchain"
-edges = ["std@1"]
+edges = ["hirsel.ai/s3@1", "std@1"]

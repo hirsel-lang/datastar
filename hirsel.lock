@@ -8,16 +8,23 @@ source = "member:."
 edges = ["hirsel.ai/html@1", "runner@1", "std@1"]
 
 [[package]]
+id = "hirsel.ai/h2@4"
+version = "4.1.0"
+root = "sha256:bbf14fdc411a7a8e23323dfe9fb83a2794f6dda7efd66c0d4e1f439f31a977fc"
+source = "via:runner@1"
+edges = ["std@1"]
+
+[[package]]
 id = "hirsel.ai/html@1"
 version = "1.1.0"
-root = "sha256:cc338718281977001b78ba05d61cdeef342d13f2b67e986b22ccd23e2c963d43"
-source = "git:https://github.com/hirsel-lang/html#af2cb2568d6b70f4bbeb6c4f1029a3404b544201"
+root = "sha256:1e8aab99ec8de5497a0c5264e8b14de5eaa6341dada302e1843d3acca17f05e8"
+source = "git:https://github.com/hirsel-lang/html#112e9845314a8b974e8e2ec440c7c68e38e5a947"
 edges = ["std@1"]
 
 [[package]]
 id = "runner@1"
 source = "toolchain"
-edges = ["std@1", "store@1"]
+edges = ["hirsel.ai/h2@4", "std@1", "store@1"]
 
 [[package]]
 id = "std@1"

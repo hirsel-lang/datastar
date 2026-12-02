@@ -65,7 +65,8 @@ fn role_name(tech: u8) -> String {
 
 /// Demo credentials: `<name>` or `<name>.<expiry in wall-clock ms>`. A real deployment
 /// verifies a signed token here.
-pub fn bind(_seed: (), credential: Bytes) -> Result[runner.BoundCaller, runner.BindRefusal] {
+pub fn bind(_seed: (), credential: Bytes) -> Result[runner.BindAnswer[runner.BoundCaller],
+    runner.BindRefusal] {
     let mut raw = list.slice(credential, 0, list.len(credential))
     if list.len(raw) > 7 && list.slice(raw, 0, 7) == b"Bearer " {
         raw = list.slice(credential, 7, list.len(credential))
@@ -75,13 +76,8 @@ pub fn bind(_seed: (), credential: Bytes) -> Result[runner.BoundCaller, runner.B
     for i in 0u64 .. list.len(raw) {
         if raw[i] == b'.' {
             name_end = i
-            let mut at = 0u64
-            for digit in list.slice(raw, i + 1, list.len(raw)) {
-                if !int.is_ascii_digit(digit) || at > 99999999999999u64 {
-                    return Error(Rejected)
-                }
-                at = at * 10 + int.widen(digit - b'0')
-            }
+            let at = int.parse_decimal_span(raw, i + 1, list.len(raw),
+                999999999999999u64) ?=> |_| Rejected
             expires = Some(at)
             break
         }
@@ -90,8 +86,8 @@ pub fn bind(_seed: (), credential: Bytes) -> Result[runner.BoundCaller, runner.B
     if name != b"dispatcher" && name != b"tech-1" && name != b"tech-2" {
         return Error(Rejected)
     }
-    Ok(runner.BoundCaller(caller: store.Caller(issuer: 2u8, subject: std.http.copy_bytes(name)),
-        expires_at_ms: expires))
+    Ok(Named(runner.BoundCaller(caller: store.Caller(issuer: 2u8, subject: std.http.copy_bytes(
+        name)), expires_at_ms: expires)))
 }
 
 pub type Viewer: codec {
@@ -597,7 +593,7 @@ fn http() -> std.http.Config {
 
 /// The whole board as one Runner Place serving its app HTTP on `listen`, kept in memory.
 pub fn config(n: Net, c: Clock, r: Random, tasks: Tasks, listen: Addr, err: Stderr,
-    allowance: u64) -> runner.PlaceConfig[(), Tables, ()] {
+    telemetry: Telemetry, allowance: u64) -> runner.PlaceConfig[(), Tables, ()] {
     let mut raw: std.router.Builder[runner.HttpConnection[(), Tables]] = std.router.builder()
     result.unwrap(std.router.add(mut raw, "GET", "/", std.router.raw(get_page)))
     result.unwrap(std.router.add(mut raw, "GET", "/datastar.js", std.router.raw(get_datastar)))
@@ -612,9 +608,9 @@ pub fn config(n: Net, c: Clock, r: Random, tasks: Tasks, listen: Addr, err: Stde
         sizes: store.default_settings(), selection: Reopen, place: code.describe(place),
         n_place: 4194304u64, schema: code.describe(schema), session: runner.wire_defaults(262144u64,
         std.http_origin.native_origin()), max_sessions: 4u64, proxies: list.new(),
-        publisher_bytes: Some(24u64 * MIB), listen: Tcp(listen), net: n, tasks, clock: c, random: r,
-        stop: runner.Stop(lag_ms: 1u64, grace_ms: 2000u64), wire: Some(runner.wire(code.describe(
-        bind), 8192u64, runner.DEFAULT_STEPS)), grants: Some(runner.Grants(attempt: None,
-        call: None, claim: None, bind: Some(take minting))), triggers: None, idle: None, http: Some(
-        take app), members: None)
+        publisher_bytes: Some(24u64 * MIB), listen: Network(listen), net: n, tasks, clock: c,
+        random: r, telemetry, stop: runner.Stop(lag_ms: 1u64, grace_ms: 2000u64), wire: Some(
+        runner.wire(code.describe(bind), 8192u64, runner.DEFAULT_STEPS)), grants: Some(
+        runner.Grants(attempt: None, call: None, claim: None, bind: Some(take minting))),
+        triggers: None, idle: None, http: Some(take app), members: None)
 }

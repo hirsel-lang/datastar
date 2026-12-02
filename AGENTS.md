@@ -11,8 +11,9 @@ application in [examples/dispatch](examples/dispatch).
   function that takes markup, or a `String` that becomes an expression.
 - **Signals answer commands.** Do not send `datastar-patch-signals` on a
   subscription.
-- **The dependency graph is `hirsel.ai/html`, `std`, `store` and `runner`.**
-  `tools/check-packed` fails on any other package. No client kernel, no generated client.
+- **The dependency graph uses `hirsel.ai/html`, `std`, `store` and `runner`.**
+  The packed graph includes Runner's pinned `hirsel.ai/h2`. `tools/check-packed`
+  checks the full closure. No client kernel, no generated client.
 - **The image holds slots and keys only.** A row's value is never kept per
   connection.
 - **No compatibility code.** Change the event shape or the image format

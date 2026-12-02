@@ -60,9 +60,10 @@ fn client_error(phase: String, method: String, target: String, problem: std.http
     take detail
 }
 
-fn check_served(c: Clock, r: Random, tasks: Tasks, n: Net, err: Stderr, allowance: u64, check: fn(
-    Net, Clock, Addr) -> Result[(), String] waits) -> Result[(), ()] waits {
-    let config = board.config(n, c, r, tasks, std.net.localhost(0u16), err, allowance)
+fn check_served(c: Clock, r: Random, tasks: Tasks, n: Net, err: Stderr, telemetry: Telemetry,
+    allowance: u64, check: fn(Net, Clock, Addr) -> Result[(), String] waits) -> Result[(),
+    ()] waits {
+    let config = board.config(n, c, r, tasks, std.net.localhost(0u16), err, telemetry, allowance)
     let served = match runner.fixture.start(take config, 5000u64) {
         Ok(take served) => take served,
         Error(Start(why)) => fail(runner.start_text(why)),
@@ -159,9 +160,9 @@ fn stream_id(c: Clock) -> String {
 
 @test
 fn a_render_over_the_route_allowance_is_refused_before_headers(c: Clock, r: Random, tasks: Tasks,
-    n: Net, err: Stderr) -> Result[(), ()] waits {
+    n: Net, err: Stderr, telemetry: Telemetry) -> Result[(), ()] waits {
     // The empty board alone is longer than 64 bytes.
-    check_served(c, r, tasks, n, err, 64u64, check_render_refusal)
+    check_served(c, r, tasks, n, err, telemetry, 64u64, check_render_refusal)
 }
 
 fn check_render_refusal(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
@@ -180,8 +181,8 @@ const EMPTY: String = "<main><div id=\"board\"></div></main>"
 
 @test
 fn a_delete_after_a_missed_delta_repairs_on_reconnect(c: Clock, r: Random, tasks: Tasks, n: Net,
-    err: Stderr) -> Result[(), ()] waits {
-    check_served(c, r, tasks, n, err, board.BOARD_ALLOWANCE, check_reconnect)
+    err: Stderr, telemetry: Telemetry) -> Result[(), ()] waits {
+    check_served(c, r, tasks, n, err, telemetry, board.BOARD_ALLOWANCE, check_reconnect)
 }
 
 fn check_reconnect(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {

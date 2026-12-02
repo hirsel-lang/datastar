@@ -27,9 +27,9 @@ fn checked_region(id: String) {
 }
 
 fn push_decimal(mut out: Bytes, n: u64) {
-    let mut text_form = string.new()
-    string.push_u64(mut text_form, n)
-    list.append(mut out, string.as_bytes(text_form))
+    let mut digits: Inline[u8, 64] =[0; 64]
+    let start = int.radix_digits(n, 10, mut digits)
+    list.append(mut out, bytebuf.view_inline(digits, start, 64))
 }
 
 fn push_list_id(mut out: Bytes, id: String, slot: u64) {
@@ -196,12 +196,7 @@ fn complete(id: String, slots: u64, batch: runner.HttpRenderBatch, draw: scoped 
         let start = list.len(drawn)
         draw_part(mut drawn, row_id(id, row.slot, row.key), Row(slot: row.slot, key: row.key,
             value), draw)
-        list.push(mut spans, (start, list.len(drawn)))
-        let mut i = list.len(spans) - 1
-        while i > place.index {
-            list.swap(mut spans, i, i - 1)
-            i -= 1
-        }
+        list.insert(mut spans, place.index, (start, list.len(drawn)))
     })
     let mut event: Bytes = list.new()
     list.append(mut event, string.as_bytes(PATCH))
@@ -310,16 +305,26 @@ pub fn render(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: B
     delta(id, slots, batch, previous, draw)
 }
 
+fn single_event(take name: String, data: Bytes) -> Bytes {
+    let mut out = std.sse.buffer(string.byte_len(name) + list.len(data) + 16)
+    result.unwrap(std.sse.event(mut out, Some(take name), None, data))
+    std.sse.into_bytes(take out)
+}
+
 /// The event Runner sends when the Caller's authority ends: the region with nothing in it.
 pub fn withdrawal(id: String) -> Bytes {
     checked_region(id)
-    let mut event: Bytes = list.new()
-    list.append(mut event, string.as_bytes(PATCH))
-    list.append(mut event, string.as_bytes(ELEMENTS))
-    list.append(mut event, b"<div id=\"")
-    list.append(mut event, string.as_bytes(id))
-    list.append(mut event, b"\" data-withdrawn=\"\"></div>\n\n")
-    take event
+    let element_id = option.unwrap(html.id(string.from(id)))
+    let marker = option.unwrap(html.name("withdrawn"))
+    let mut data: Bytes = list.new()
+    list.append(mut data, b"elements ")
+    result.unwrap(html.render(mut data, scoped fn(mut h: html.Writer) {
+        html.div(mut h, scoped fn(mut a: html.Attrs) {
+            html.set_id(mut a, element_id)
+            html.data(mut a, marker, "")
+        }, html.empty)
+    }))
+    single_event("datastar-patch-elements", data)
 }
 
 /// Builds the renderer for a managed route. `allowance` bounds the bytes one connection may
@@ -339,14 +344,14 @@ pub fn signals() -> Signals {
 }
 
 fn push_json_string(mut out: Bytes, s: String) {
-    let digits = b"0123456789abcdef"
     list.push(mut out, b'"')
     for c in string.as_bytes(s) {
         if c < 32u8 || c == b'"' || c == b'\\' || c == b'<' || c == b'>' || c == b'&' || c ==
             127u8 {
             list.append(mut out, b"\\u00")
-            list.push(mut out, digits[int.widen(c >> 4u8)])
-            list.push(mut out, digits[int.widen(c & 15u8)])
+            let (high, low) = std.hex.encode_byte(c, false)
+            list.push(mut out, high)
+            list.push(mut out, low)
         } else {
             list.push(mut out, c)
         }
@@ -361,7 +366,7 @@ fn member(mut s: Signals, name: String) {
     }
     for i in 0u64 .. list.len(raw) {
         let c = raw[i]
-        let letter = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_'
+        let letter = int.is_ascii_alpha(c) || c == b'_'
         if !letter && (i == 0 || !int.is_ascii_digit(c)) {
             fail("datastar: a signal name holds a byte outside [A-Za-z0-9_]")
         }
@@ -400,15 +405,15 @@ pub fn set_bool(mut s: Signals, name: String, value: bool) {
 /// One `datastar-patch-signals` event for the response to the command that owns it.
 pub fn patch_signals(take s: Signals) -> Bytes {
     let Signals(out: take body) = take s
-    let mut event: Bytes = list.new()
-    list.append(mut event, b"event: datastar-patch-signals\ndata: signals ")
+    let mut data: Bytes = list.new()
+    list.append(mut data, b"signals ")
     if list.len(body) == 0 {
-        list.append(mut event, b"{")
+        list.append(mut data, b"{")
     } else {
-        list.append(mut event, body)
+        list.append(mut data, body)
     }
-    list.append(mut event, b"}\n\n")
-    take event
+    list.push(mut data, b'}')
+    single_event("datastar-patch-signals", data)
 }
 
 /// The reply to a Datastar command: an event-stream body holding one signal patch. Send it

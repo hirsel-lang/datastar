@@ -10,10 +10,10 @@ pkg_v1.Package(
         ("html", Published(
             package: "hirsel.ai/html",
             major: 1,
-            root: "sha256:cc338718281977001b78ba05d61cdeef342d13f2b67e986b22ccd23e2c963d43",
+            root: "sha256:1e8aab99ec8de5497a0c5264e8b14de5eaa6341dada302e1843d3acca17f05e8",
             locator: Git(
                 url: "https://github.com/hirsel-lang/html",
-                rev: "af2cb2568d6b70f4bbeb6c4f1029a3404b544201",
+                rev: "112e9845314a8b974e8e2ec440c7c68e38e5a947",
                 reference: None,
                 dir: None,
             ),

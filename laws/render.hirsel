@@ -70,8 +70,8 @@ fn rendered(complete: bool, encoded: Option[Bytes], rows: Bytes, previous: Bytes
     } else {
         Some(list.slice(no_events, 0, list.len(no_events)))
     }
-    datastar.render("t", 2, runner.HttpRenderBatch(version: 1, complete, value, rows: list.slice(
-        rows, 0, list.len(rows)), events), previous, draw)
+    datastar.render("t", 2, runner.HttpRenderBatch(version: 1, complete, value,
+        rows: list.slice(rows, 0, list.len(rows)), events), previous, draw)
 }
 
 const EMPTY: String = "<main><div id=\"t\"></div></main>"

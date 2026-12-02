@@ -22,11 +22,12 @@
   const ttl = Number(page.get('ttl') || 0)
   const token = (page.get('as') || 'dispatcher') + (ttl ? '.' + (Date.now() + ttl) : '')
   const authorization = { Authorization: 'Bearer ' + token }
-  // Runner needs each command's stream identity: 32 hex digits, then a position counted from 0.
-  const stream = Date.now().toString(16).padStart(16, '0') +
-    Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('')
-  let next = 0
-  window.command = () => ({ headers: { ...authorization, 'Idempotency-Key': `"${stream}.${next++}"` } })
+  // Each command starts at position zero, so a form refusal leaves no gap in later commands.
+  window.command = () => {
+    const stream = Date.now().toString(16).padStart(16, '0') +
+      Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('')
+    return { headers: { ...authorization, 'Idempotency-Key': `"${stream}.0"` } }
+  }
   // The board reconnects after any end of its stream, so a reset or a dropped link repairs itself.
   window.live = () => ({ headers: authorization, retry: 'always', retryInterval: 300, retryMaxWait: 5000, retryMaxCount: 100000 })
   // A plain JSON read of the same Place. No Datastar is involved.

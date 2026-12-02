@@ -86,8 +86,9 @@ pub fn bind(_seed: (), credential: Bytes) -> Result[runner.BindAnswer[runner.Bou
     if name != b"dispatcher" && name != b"tech-1" && name != b"tech-2" {
         return Error(Rejected)
     }
-    Ok(Named(runner.BoundCaller(caller: store.Caller(issuer: 2u8, subject: std.http.copy_bytes(
-        name)), expires_at_ms: expires)))
+    Ok(Named(runner.BoundCaller(
+        caller: store.Caller(issuer: 2u8, subject: std.http.copy_bytes(name)),
+        expires_at_ms: expires)))
 }
 
 pub type Viewer: codec {
@@ -344,6 +345,9 @@ fn draw(part: datastar.Part, mut el: datastar.Element) {
                 if slot == 0 {
                     button(mut c, "Assign tech-1", b"/assign", ticket.id, b"&tech=1")
                     button(mut c, "Assign tech-2", b"/assign", ticket.id, b"&tech=2")
+                    if ticket.tech != 0u8 {
+                        button(mut c, "Unassign", b"/assign", ticket.id, b"&tech=0")
+                    }
                     button(mut c, "Delete", b"/delete", ticket.id, b"")
                 }
             })
@@ -394,8 +398,8 @@ fn run[A: codec, R: codec](req: std.http.Request, context: runner.Ctx, take key:
     if let Error(_) = std.codec.encode(sent, mut arg, want) {
         return Error("The command is too large.")
     }
-    let outcome = runner.ctx.call(context, runner.CallWant(key: take key, stream, p, arg: take arg,
-        deadline_ms: 2000u32))
+    let outcome = runner.ctx.call(context,
+        runner.CallWant(key: take key, stream, p, arg: take arg, deadline_ms: 2000u32))
     let Returned(reply) = outcome else {
         return Error("The command did not run. Try again.")
     }
@@ -407,30 +411,67 @@ fn run[A: codec, R: codec](req: std.http.Request, context: runner.Ctx, take key:
     }
 }
 
-fn ticket_id(req: std.http.Request) -> Option[u64] {
-    let Some(raw) = form_text(req, "ticket") else {
-        return None
+type FormProblem = Missing | Repeated | BadEscape | BadUtf8 | Invalid
+
+fn ticket_id(req: std.http.Request) -> Result[u64, FormProblem] {
+    let raw = form_text(req, "ticket")?
+    let digits = string.as_bytes(raw)
+    if list.len(digits) > 10 {
+        return Error(Invalid)
     }
-    let mut id = 0u64
-    if list.len(string.as_bytes(raw)) == 0 || list.len(string.as_bytes(raw)) > 10 {
-        return None
+    let Ok(id) = std.int.parse_decimal_span(digits, 0, list.len(digits), LAST_ID) else {
+        return Error(Invalid)
     }
-    for digit in string.as_bytes(raw) {
-        if !int.is_ascii_digit(digit) {
-            return None
-        }
-        id = id * 10 + int.widen(digit - b'0')
+    if id == 0u64 {
+        return Error(Invalid)
     }
-    Some(id)
+    Ok(id)
+}
+
+fn tech_id(req: std.http.Request) -> Result[u8, FormProblem] {
+    let raw = form_text(req, "tech")?
+    let digits = string.as_bytes(raw)
+    if list.len(digits) != 1 {
+        return Error(Invalid)
+    }
+    let Ok(tech) = std.int.parse_decimal_span(digits, 0, 1, int.widen(TECHS)) else {
+        return Error(Invalid)
+    }
+    Ok(int.narrow(tech))
 }
 
 // One decoded value from a command's query. Datastar writes the query as a browser form does.
-fn form_text(req: std.http.Request, name: String) -> Option[String] {
+fn form_text(req: std.http.Request, name: String) -> Result[String, FormProblem] {
     let mut out = string.new()
-    let Ok(true) = std.http.query_param(req, mut out, name) else {
-        return None
+    match std.http.query_param(req, mut out, name) {
+        Ok(true) => Ok(take out),
+        Ok(false) => Error(Missing),
+        Error(Repeated) => Error(Repeated),
+        Error(Escape) => Error(BadEscape),
+        Error(Utf8) => Error(BadUtf8),
     }
-    Some(take out)
+}
+
+fn form_issue(mut issues: String, name: String, problem: FormProblem) {
+    if string.byte_len(issues) != 0 {
+        string.push(mut issues, "; ")
+    }
+    string.push(mut issues, name)
+    string.push(mut issues, ": ")
+    string.push(mut issues, match problem {
+        Missing => "missing",
+        Repeated => "repeated",
+        BadEscape => "bad escape",
+        BadUtf8 => "invalid UTF-8",
+        Invalid => "invalid",
+    })
+}
+
+fn bad_field(name: String, problem: FormProblem) -> Result[std.http.Outcome,
+    std.http.HandlerError] {
+    let mut issue = string.new()
+    form_issue(mut issue, name, problem)
+    say(issue)
 }
 
 fn create_key() -> Bytes {
@@ -451,11 +492,12 @@ fn note_key() -> Bytes {
 
 fn post_create(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
     context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
-    let Some(take title) = form_text(req, "title") else {
-        return say("A ticket needs a title.")
+    let title = match form_text(req, "title") {
+        Ok(take title) => take title,
+        Error(problem) => return bad_field("title", problem),
     }
-    if list.len(string.as_bytes(title)) == 0 {
-        return say("A ticket needs a title.")
+    if string.byte_len(title) == 0 {
+        return bad_field("title", Invalid)
     }
     let made: Result[u64, String] = run(req, context, create_key(), Create(title: take title))
     match made {
@@ -474,18 +516,17 @@ fn post_create(req: std.http.Request, _scratch: Region, mut _out: std.http.Respo
 
 fn post_assign(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
     context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
-    let Some(id) = ticket_id(req) else {
-        return say("Choose a ticket first.")
-    }
-    let tech = match form_text(req, "tech") {
-        Some(raw) => if raw == "1" {
-            1u8
-        } else if raw == "2" {
-            2u8
-        } else {
-            0u8
-        },
-        _ => 0u8,
+    let ticket = ticket_id(req)
+    let choice = tech_id(req)
+    let (Ok(id), Ok(tech)) = (ticket, choice) else {
+        let mut issues = string.new()
+        if let Error(problem) = ticket {
+            form_issue(mut issues, "ticket", problem)
+        }
+        if let Error(problem) = choice {
+            form_issue(mut issues, "tech", problem)
+        }
+        return say(issues)
     }
     let done: Result[(), String] = run(req, context, assign_key(), Assign(id, tech))
     match done {
@@ -496,8 +537,9 @@ fn post_assign(req: std.http.Request, _scratch: Region, mut _out: std.http.Respo
 
 fn post_delete(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
     context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
-    let Some(id) = ticket_id(req) else {
-        return say("Choose a ticket first.")
+    let id = match ticket_id(req) {
+        Ok(id) => id,
+        Error(problem) => return bad_field("ticket", problem),
     }
     let done: Result[(), String] = run(req, context, remove_key(), Remove(id))
     match done {
@@ -508,11 +550,16 @@ fn post_delete(req: std.http.Request, _scratch: Region, mut _out: std.http.Respo
 
 fn post_note(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
     context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
-    let Some(id) = ticket_id(req) else {
-        return say("Choose a ticket first.")
-    }
-    let Some(take text) = form_text(req, "text") else {
-        return say("The note is empty.")
+    let (id, take text) = match (ticket_id(req), form_text(req, "text")) {
+        (Ok(id), Ok(take text)) => (id, take text),
+        (Error(ticket), Error(text)) => {
+            let mut issues = string.new()
+            form_issue(mut issues, "ticket", ticket)
+            form_issue(mut issues, "text", text)
+            return say(issues)
+        },
+        (Error(problem), _) => return bad_field("ticket", problem),
+        (_, Error(problem)) => return bad_field("text", problem),
     }
     let done: Result[(), String] = run(req, context, note_key(), Note(id, text: take text))
     match done {
@@ -548,9 +595,9 @@ pub fn routes(allowance: u64) -> List[runner.HttpHandlerRoute] {
     let mut subscriptions: List[Bytes] = list.new()
     list.push(mut subscriptions, board_key())
     list.push(mut all, runner.HttpHandlerRoute(method: "GET", path: "/board", handler: open_board,
-        calls: list.new(), reads: list.new(), subscriptions: take subscriptions, renderer: Some(
-        datastar.renderer("board", render, allowance, runner.DEFAULT_STEPS)), stream_bytes: None,
-        arg_max: 4096u64, body_max: Some(0u64), steps: None))
+        calls: list.new(), reads: list.new(), subscriptions: take subscriptions,
+        renderer: Some(datastar.renderer("board", render, allowance, runner.DEFAULT_STEPS)),
+        stream_bytes: None, arg_max: 4096u64, body_max: Some(0u64), steps: None))
     list.push(mut all, command_route("/create", post_create, create_key()))
     list.push(mut all, command_route("/assign", post_assign, assign_key()))
     list.push(mut all, command_route("/delete", post_delete, remove_key()))
@@ -599,20 +646,21 @@ pub fn config(n: Net, c: Clock, r: Random, tasks: Tasks, listen: Addr, err: Stde
     let mut raw: std.router.Builder[runner.HttpConnection[(), Tables, ()]] = std.router.builder()
     result.unwrap(std.router.add(mut raw, "GET", "/", std.router.raw(get_page)))
     result.unwrap(std.router.add(mut raw, "GET", "/datastar.js", std.router.raw(get_datastar)))
-    let app = runner.PlaceHttp(raw: take raw, app: (), managed: routes(allowance), http: http(),
-        err, relay: runner.RelayConfig(http_max: 16u64, sends_max: 16u64, positions_max: 16u64,
-        arg_max: 4096u64), server_bytes: Some(144u64 * MIB), state_bytes: Some(4194304u64),
-        request_bytes: Some(65536u64), subscription_read_bytes: None, frame_bytes: Some(262144u64),
-        stream_queue: Some(4u64))
+    let app = runner.PlaceHttp(raw: take raw, app: runner.no_http_app(), managed: routes(allowance),
+        http: http(), err, relay: runner.RelayConfig(http_max: 16u64, sends_max: 16u64,
+        positions_max: 16u64, arg_max: 4096u64), server_bytes: Some(144u64 * MIB),
+        state_bytes: Some(4194304u64), request_bytes: Some(65536u64), subscription_read_bytes: None,
+        frame_bytes: Some(262144u64), stream_queue: Some(4u64))
     let minting = runner.Mint(seed: (), mint: mint, mint_bytes: 8192u64,
         mint_steps: runner.DEFAULT_STEPS)
     runner.PlaceConfig(startup: None, backing: runner.memory_backing(),
         sizes: store.default_settings(), selection: Reopen, place: code.describe(place),
-        n_place: 4194304u64, schema: code.describe(schema), session: runner.wire_defaults(262144u64,
-        std.http_origin.native_origin()), max_sessions: 4u64, proxies: list.new(),
-        publisher_bytes: Some(24u64 * MIB), listen: Network(listen), net: n, tasks, clock: c,
-        random: r, telemetry, stop: runner.Stop(lag_ms: 1u64, grace_ms: 2000u64), wire: Some(
-        runner.wire(code.describe(bind), 8192u64, runner.DEFAULT_STEPS)), grants: Some(
+        n_place: 4194304u64, schema: code.describe(schema),
+        session: runner.wire_defaults(262144u64, std.http_origin.native_origin()),
+        max_sessions: 4u64, proxies: list.new(), publisher_bytes: Some(24u64 * MIB),
+        listen: Network(listen), net: n, tasks, clock: c, random: r, telemetry,
+        stop: runner.Stop(lag_ms: 1u64, grace_ms: 2000u64),
+        wire: Some(runner.wire(code.describe(bind), 8192u64, runner.DEFAULT_STEPS)), grants: Some(
         runner.Grants(attempt: None, call: None, claim: None, bind: Some(take minting))),
         triggers: None, idle: None, http: Some(take app), members: None)
 }

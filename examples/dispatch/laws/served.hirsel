@@ -19,7 +19,6 @@ fn net_error(problem: NetError) -> String {
             string.push_u64(mut detail, int.widen(code))
             take detail
         },
-        EphemeralOutsideNetGrant => string.from("EphemeralOutsideNetGrant"),
         Oversize(..) => string.from("Oversize"),
         Exhausted => string.from("Exhausted"),
     }
@@ -154,7 +153,7 @@ fn command(n: Net, c: Clock, addr: Addr, target: String, stream: String, p: u64,
     while result.unwrap(std.http_client.read(mut client, mut body)) != 0u64 {}
     std.http_client.close(take client)
     if let None = dom.find(body, done, 0) {
-        fail(result.unwrap(string.from_utf8(take body)))
+        return Error(result.unwrap(string.from_utf8(take body)))
     }
     Ok(())
 }
@@ -193,6 +192,86 @@ fn check_render_refusal(n: Net, c: Clock, addr: Addr) -> Result[(), String] wait
 }
 
 const EMPTY: String = "<main><div id=\"board\"></div></main>"
+
+@test
+fn assignment_rejects_bad_fields_without_clearing_the_ticket(c: Clock, r: Random, tasks: Tasks,
+    n: Net, err: Stderr, telemetry: Telemetry) -> Result[(), ()] waits {
+    check_served(c, r, tasks, n, err, telemetry, board.BOARD_ALLOWANCE, check_assignment)
+}
+
+fn board_snapshot(n: Net, c: Clock, addr: Addr, who: Bytes) -> Result[Bytes, String] waits {
+    let mut client = watch(n, c, addr, who)?
+    let doc = dom.apply(string.as_bytes(EMPTY), event(mut client))
+    std.http_client.close(take client)
+    Ok(take doc)
+}
+
+fn assignment_still_held(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
+    let dispatcher = board_snapshot(n, c, addr, b"Bearer dispatcher")?
+    let technician = board_snapshot(n, c, addr, b"Bearer tech-1")?
+    if dom.find(dispatcher, b"#1 pump</strong><span class=\"tech\">tech-1</span>", 0) == None ||
+        dom.find(technician, b"data-ticket=\"1\"", 0) == None {
+        return Error("an invalid assignment cleared the ticket or its technician index")
+    }
+    Ok(())
+}
+
+fn bad_escape(n: Net, c: Clock, addr: Addr, stream: String) -> Result[(), String] waits {
+    // The typed HTTP client refuses an invalid escape before it sends the request.
+    let mut req = string.from(
+        "POST /assign?ticket=1&tech=%zz HTTP/1.1\r\nHost: board\r\nAuthorization: Bearer dispatcher\r\nIdempotency-Key: \"")
+    string.push(mut req, stream)
+    string.push(mut req, ".2\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    let due = std.clock.deadline_after_ms(host.mono_ns(c), 10000u64)
+    let (take reader, take writer) = net.split(result.unwrap(host.connect(n, addr, At(c, due))))
+    let mut input = take reader
+    let mut output = take writer
+    result.unwrap(std.http.write_wire(mut output, string.as_bytes(req), b"", c, due))
+    let mut reply: Bytes = list.with_capacity(4096u64)
+    while result.unwrap(host.recv_bounded(mut input, mut reply, 4096u64, At(c, due))) != 0u64 {}
+    let mut head = std.http1.head()
+    if std.http1.response(reply, mut head) != Complete || head.status != 200u16 || dom.find(reply,
+        b"tech: bad escape", head.end) == None {
+        return Error(result.unwrap(string.from_utf8(take reply)))
+    }
+    Ok(())
+}
+
+fn check_assignment(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
+    let stream = stream_id(c)
+    command(n, c, addr, "/create?title=pump", stream, 0, b"Created ticket #1")?
+    command(n, c, addr, "/assign?ticket=1&tech=1", stream, 1, b"Assigned.")?
+    let invalid = [
+        ("/assign?ticket=1", b"tech: missing"),
+        ("/assign?ticket=1&tech=", b"tech: invalid"),
+        ("/assign?ticket=1&tech=bad", b"tech: invalid"),
+        ("/assign?ticket=1&tech=3", b"tech: invalid"),
+        ("/assign?ticket=1&tech=%ff", b"tech: invalid UTF-8"),
+        ("/assign?ticket=1&tech=0&tech=1", b"tech: repeated"),
+        ("/assign?ticket=no&tech=no", b"ticket: invalid; tech: invalid"),
+    ]
+    for (target, issue) in invalid {
+        let reply = command(n, c, addr, target, stream, 2, issue)
+        assignment_still_held(n, c, addr)?
+        reply?
+    }
+    bad_escape(n, c, addr, stream)?
+    assignment_still_held(n, c, addr)?
+    // Reuse the rejected position. A rejected request must never reach Runner.
+    command(n, c, addr, "/assign?ticket=1&tech=0", stream, 2, b"Assigned.")?
+    let dispatcher = board_snapshot(n, c, addr, b"Bearer dispatcher")?
+    let technician = board_snapshot(n, c, addr, b"Bearer tech-1")?
+    if dom.find(dispatcher, b"#1 pump</strong><span class=\"tech\">unassigned</span>", 0) == None ||
+        dom.find(technician, b"data-ticket=\"1\"", 0) != None {
+        return Error("an explicit unassign did not clear the ticket and its technician index")
+    }
+    command(n, c, addr, "/assign?ticket=1&tech=2", stream, 3, b"Assigned.")?
+    let reassigned = board_snapshot(n, c, addr, b"Bearer tech-2")?
+    if dom.find(reassigned, b"#1 pump</strong><span class=\"tech\">tech-2</span>", 0) == None {
+        return Error("a valid reassignment did not reach the new technician")
+    }
+    Ok(())
+}
 
 @test
 fn a_delete_after_a_missed_delta_repairs_on_reconnect(c: Clock, r: Random, tasks: Tasks, n: Net,

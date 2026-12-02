@@ -15,12 +15,12 @@ pub type Sample {
 
 pub fn panel() -> datastar.Component[Sample] {
     let payload_format: std.json.Format[Detail] = result.unwrap(std.json.typed())
-    let details: List[datastar.Field[Detail]] =[datastar.field("label", datastar.string_prop(), fn(
+    let details: List[datastar.Field[Detail]] = [datastar.field("label", datastar.string_prop(), fn(
         d: Detail) -> String {
         string.from(d.label)
     })]
-    let fields: List[datastar.Field[Sample]] =[datastar.field("caption", datastar.string_prop(), fn(
-        p: Sample) -> String {
+    let fields: List[datastar.Field[Sample]] = [datastar.field("caption", datastar.string_prop(),
+        fn(p: Sample) -> String {
         string.from(p.caption)
     }), datastar.field("amount", datastar.number_prop(), fn(p: Sample) -> f64 {
         p.amount
@@ -35,7 +35,7 @@ pub fn panel() -> datastar.Component[Sample] {
         clone(p.series)
     }), datastar.field("detail", datastar.object_prop(take details), fn(p: Sample) -> Detail {
         clone(p.detail)
-    }), datastar.field("size", datastar.one_of(datastar.string_prop(),["small", "large"]), fn(
+    }), datastar.field("size", datastar.one_of(datastar.string_prop(), ["small", "large"]), fn(
         p: Sample) -> String {
         string.from(p.size)
     })]
@@ -91,9 +91,10 @@ pub fn sample(updated: bool) -> Sample {
         "updated"
     } else {
         "<sample>&\""
-    }, amount: 0.0 - 12.5, enabled: !updated, stamp: option.unwrap(std.time.from_unix_ms(
-        1700000000123)), payload: Detail(label: "payload"), series: [0.5, 2.0], detail: Detail(
-        label: "<detail>"), size: "large")
+    }, amount: 0.0 - 12.5, enabled: !updated,
+        stamp: option.unwrap(std.time.from_unix_ms(1700000000123)),
+        payload: Detail(label: "payload"), series: [0.5, 2.0], detail: Detail(label: "<detail>"),
+        size: "large")
 }
 
 pub fn panel_region(mut h: html.Writer, c: datastar.Component[Sample], updated: bool) {

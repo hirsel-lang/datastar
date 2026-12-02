@@ -27,7 +27,7 @@ fn checked_region(id: String) {
 }
 
 fn push_decimal(mut out: Bytes, n: u64) {
-    let mut digits: Inline[u8, 64] =[0; 64]
+    let mut digits: Inline[u8, 64] = [0; 64]
     let start = int.radix_digits(n, 10, mut digits)
     list.append(mut out, bytebuf.view_inline(digits, start, 64))
 }

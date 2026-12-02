@@ -168,8 +168,10 @@ It shows the parts an application has to get right:
 - **Local state that the server does not own.** The selected ticket and the
   note being typed are Datastar signals with a `_` prefix. Board patches never
   touch them. Only the reply to the command that saved a note clears the draft.
-- **Commands.** Each `@post` carries an `Idempotency-Key` naming a Runner
-  stream and position, so a retried request runs once.
+- **Commands.** Each `@post` starts its own Runner stream at position zero.
+  A retry uses the same `Idempotency-Key`. A malformed form returns field
+  errors before calling Runner. The Unassign action explicitly clears a
+  ticket's technician.
 - **Other reads on the same page.** A button reads `/summary` with a plain
   `fetch` and gets JSON from the same Place. `?shift=<url>` calls a service
   that is not Hirsel.
@@ -196,6 +198,9 @@ board, in [examples/dispatch/laws/served.hirsel](examples/dispatch/laws/served.h
 - A board over its route's allowance is refused before headers.
 - A technician who disconnects, misses an insert and then a delete of a ticket
   they held, reconnects to the right document.
+- An invalid assignment reports the affected fields and preserves the
+  ticket and its technician index. An explicit unassign clears the technician
+  on the ticket and removes it from that technician's view.
 
 It then checks the dependency graph and that the package reaches no authority.
 

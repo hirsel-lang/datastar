@@ -50,7 +50,7 @@ fn patch_options_frame_each_field() -> Result[(), ()] {
     if let Error(MissingSelector) = datastar.patch_elements(opts, html.empty) {} else {
         fail("missing selector")
     }
-    let modes: List[(datastar.PatchMode, String)] =[(Inner, "inner"), (Replace, "replace"), (
+    let modes: List[(datastar.PatchMode, String)] = [(Inner, "inner"), (Replace, "replace"), (
         Prepend, "prepend"), (Append, "append"), (Before, "before"), (After, "after"), (Remove,
         "remove")]
     for (mode, spelling) in modes {
@@ -87,10 +87,10 @@ fn upstream_bundle_digest() -> Result[(), ()] {
 
 @test
 fn literal_choices_and_camel_case_fields() -> Result[(), ()] {
-    let fields: List[datastar.Field[()]] =[datastar.field("HTTP2Port", datastar.one_of(
-        datastar.number_prop(),[3.0, 5.0]), fn(_row: ()) -> f64 {
+    let fields: List[datastar.Field[()]] = [datastar.field("HTTP2Port",
+        datastar.one_of(datastar.number_prop(), [3.0, 5.0]), fn(_row: ()) -> f64 {
         5.0
-    }), datastar.field("isReady", datastar.one_of(datastar.bool_prop(),[false, true]), fn(
+    }), datastar.field("isReady", datastar.one_of(datastar.bool_prop(), [false, true]), fn(
         _row: ()) -> bool {
         false
     })]
@@ -103,7 +103,7 @@ fn literal_choices_and_camel_case_fields() -> Result[(), ()] {
     assert(out == b"<net-port http-2-port=\"5\" is-ready=\"false\"></net-port>")
     let mut s = datastar.signals()
     let format: std.json.Format[List[String]] = result.unwrap(std.json.typed())
-    result.unwrap(datastar.set_json(mut s, "rows", format,["new", "old"]))
+    result.unwrap(datastar.set_json(mut s, "rows", format, ["new", "old"]))
     datastar.unset(mut s, "former")
     assert(datastar.patch_signals(take s, false) ==
         b"event: datastar-patch-signals\ndata: signals {\"rows\":[\"new\",\"old\"],\"former\":null}\n\n")

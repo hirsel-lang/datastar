@@ -577,12 +577,12 @@ fn post_note(req: std.http.Request, _scratch: Region, mut _out: std.http.Respond
 
 fn command_route(path: String, handler: fn(std.http.Request, Region, mut std.http.Responder,
     runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits, take key: Bytes) ->
-    runner.HttpHandlerRoute {
+    runner.HttpHandlerRoute[()] {
     let mut calls: List[Bytes] = list.new()
     list.push(mut calls, take key)
-    runner.HttpHandlerRoute(method: "POST", path: string.from(path), handler, calls: take calls,
-        reads: list.new(), subscriptions: list.new(), renderer: None, stream_bytes: None,
-        arg_max: 4096u64, body_max: Some(4096u64), steps: None)
+    runner.HttpHandlerRoute(method: "POST", path: string.from(path), handler: Scoped(handler),
+        calls: take calls, reads: list.new(), subscriptions: list.new(), renderer: None,
+        stream_bytes: None, arg_max: 4096u64, body_max: Some(4096u64), steps: None)
 }
 
 /// The bytes one board connection may hold: its image, staged Batches, the queued event and
@@ -590,12 +590,13 @@ fn command_route(path: String, handler: fn(std.http.Request, Region, mut std.htt
 pub const BOARD_ALLOWANCE: u64 = 1048576u64
 
 /// The managed routes. `allowance` is the board route's render allowance.
-pub fn routes(allowance: u64) -> List[runner.HttpHandlerRoute] {
-    let mut all: List[runner.HttpHandlerRoute] = list.new()
+pub fn routes(allowance: u64) -> List[runner.HttpHandlerRoute[()]] {
+    let mut all: List[runner.HttpHandlerRoute[()]] = list.new()
     let mut subscriptions: List[Bytes] = list.new()
     list.push(mut subscriptions, board_key())
-    list.push(mut all, runner.HttpHandlerRoute(method: "GET", path: "/board", handler: open_board,
-        calls: list.new(), reads: list.new(), subscriptions: take subscriptions,
+    list.push(mut all, runner.HttpHandlerRoute(method: "GET", path: "/board",
+        handler: Scoped(open_board), calls: list.new(), reads: list.new(),
+        subscriptions: take subscriptions,
         renderer: Some(datastar.renderer("board", render, allowance, runner.DEFAULT_STEPS)),
         stream_bytes: None, arg_max: 4096u64, body_max: Some(0u64), steps: None))
     list.push(mut all, command_route("/create", post_create, create_key()))

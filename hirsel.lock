@@ -10,7 +10,7 @@ edges = ["std@1"]
 
 [[package]]
 id = "hirsel.ai/datastar@3"
-version = "3.0.1"
+version = "3.0.2"
 source = "member:."
 edges = ["hirsel.ai/html@2", "runner@1", "std@1"]
 
@@ -30,9 +30,9 @@ edges = ["hirsel.ai/quic@1", "std@1"]
 
 [[package]]
 id = "hirsel.ai/html@2"
-version = "2.1.0"
-root = "sha256:8b08ebe48f43f7b4ef175a6fd4ecbacb7ef29902a1a4d06d6f9699e01031ba23"
-source = "git:https://github.com/hirsel-lang/html#1087e984775461bef875c678cc8cc4f7753c2eb5"
+version = "2.2.0"
+root = "sha256:d1f6231a87a43d4202f27775b87cfc6d0a5b22f57b760372e34435825bef50e1"
+source = "git:https://github.com/hirsel-lang/html#3e724057229a590cc916a1eda6356bcbce398c35"
 edges = ["std@1"]
 
 [[package]]

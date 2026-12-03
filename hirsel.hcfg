@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/datastar",
-    version: "3.0.1",
+    version: "3.0.2",
     min_hirsel: "0.4.4",
     charge: ChargeV1,
     sources: [("datastar.hirsel", "datastar"), ("directives.hirsel", "datastar"), ("rocket.hirsel", "datastar"), ("patches.hirsel", "datastar"), ("assets.hirsel", "datastar")],
@@ -10,10 +10,10 @@ pkg_v1.Package(
         ("html", Published(
             package: "hirsel.ai/html",
             major: 2,
-            root: "sha256:8b08ebe48f43f7b4ef175a6fd4ecbacb7ef29902a1a4d06d6f9699e01031ba23",
+            root: "sha256:d1f6231a87a43d4202f27775b87cfc6d0a5b22f57b760372e34435825bef50e1",
             locator: Git(
                 url: "https://github.com/hirsel-lang/html",
-                rev: "1087e984775461bef875c678cc8cc4f7753c2eb5",
+                rev: "3e724057229a590cc916a1eda6356bcbce398c35",
                 reference: None,
                 dir: None,
             ),

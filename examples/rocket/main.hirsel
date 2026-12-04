@@ -77,7 +77,7 @@ pub fn main(n: Net, clock: Clock, tasks: Tasks, err: Stderr, output: Stdout) -> 
     cfg.http_max = 8
     cfg.conns_max = 8
     cfg.ip_sockets_max = 8
-    std.http.serve(Listeners(take listeners), clock, tasks, err, take cfg,
+    std.http.serve(Listeners(take listeners, None), clock, tasks, err, take cfg,
         result.unwrap(std.router.build(take router)), ()) ?=> |_| Exit(status: 1u8)
     Ok(())
 }

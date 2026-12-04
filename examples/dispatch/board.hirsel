@@ -631,14 +631,14 @@ fn mint(_seed: (), _h: Tables, _request: ()) -> Result[(), Capacity] {
 
 fn http() -> std.http.Config {
     // Each HTTP slot reserves the Place state and its connection task.
-    std.http.Config(ingress: list.new(), sockets_max: 64u64, http_max: 12u64, upgrades_max: 0u64,
-        conns_max: 64u64, ip_sockets_max: 64u64, refuse_max: 8u64, refuse_ms: 1000u64,
-        inbox_cap: 16u64, head_max: 8192u64, fields_max: 64u64, pipeline_max: 8192u64,
-        body_inline: 16384u64, body_max: 4096u64, out_cap: 262144u64, handler_bytes: 2097152u64,
-        first_head_ms: 10000u64, idle_ms: 60000u64, head_ms: 10000u64, body_ms: 10000u64,
-        handler_ms: 10000u64, write_ms: 30000u64, drain_ms: 1000u64, linger_ms: 5u64,
-        drain_max: 65536u64, streams_max: 16u64, state_max: 524288u64, reads_max: 8u64,
-        heartbeat_ms: 5000u64, lease: std.stream.DEFAULT_LEASE)
+    std.http.Config(sockets_max: 64u64, http_max: 12u64, upgrades_max: 0u64, conns_max: 64u64,
+        ip_sockets_max: 64u64, refuse_max: 8u64, refuse_ms: 1000u64, inbox_cap: 16u64,
+        head_max: 8192u64, fields_max: 64u64, pipeline_max: 8192u64, body_inline: 16384u64,
+        body_max: 4096u64, out_cap: 262144u64, handler_bytes: 2097152u64, first_head_ms: 10000u64,
+        idle_ms: 60000u64, head_ms: 10000u64, body_ms: 10000u64, handler_ms: 10000u64,
+        write_ms: 30000u64, drain_ms: 1000u64, linger_ms: 5u64, drain_max: 65536u64,
+        streams_max: 16u64, state_max: 524288u64, reads_max: 8u64, heartbeat_ms: 5000u64,
+        lease: std.stream.DEFAULT_LEASE)
 }
 
 /// The whole board as one Runner Place serving its app HTTP on `listen`, kept in memory.

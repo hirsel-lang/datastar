@@ -21,14 +21,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@c0d19bc1976d1e777f43f163c7fe201866ac9b8c # v0.4.4-pre
-      - name: Configure the preview registry
-        run: tools/configure-registry
       - name: Check the format, the package and its authority
         run: |
           hirsel fmt --check .
           hirsel fetch . --locked
           hirsel check . --frozen
-          hirsel audit .
+          hirsel audit . --frozen
       - name: Run the package laws
         run: hirsel test . --locked --rerun --test-timeout 300 -j 2
       - name: Run the served laws against the packed archive

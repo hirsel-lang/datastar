@@ -30,8 +30,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@main
-      - name: Fetch locked dependencies
-        run: hirsel fetch . --locked
+      - name: Fetch locked dependencies and prepare the dispatch example
+        run: |
+          hirsel fetch . --locked
+          tools/prepare-example
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

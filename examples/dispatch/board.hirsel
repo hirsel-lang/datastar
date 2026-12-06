@@ -384,30 +384,14 @@ fn refusal(why: Refused) -> String {
     }
 }
 
-// Runs one command under the request's Idempotency-Key and decodes its own result.
-fn run[A: codec, R: codec](req: std.http.Request, context: runner.Ctx, take key: Bytes, want: A) ->
-    Result[R, String] waits {
-    let Some(raw) = std.http.field(req, b"idempotency-key") else {
-        return Error("The command carries no Idempotency-Key.")
-    }
-    let Some((stream, p)) = runner.http_identity(raw) else {
-        return Error("The Idempotency-Key is malformed.")
-    }
-    let sent: std.codec.Codec[A] = std.codec.of()
-    let mut arg: Bytes = list.new()
-    if let Error(_) = std.codec.encode(sent, mut arg, want) {
-        return Error("The command is too large.")
-    }
-    let outcome = runner.ctx.call(context,
-        runner.CallWant(key: take key, stream, p, arg: take arg, deadline_ms: 2000u32))
-    let Returned(reply) = outcome else {
-        return Error("The command did not run. Try again.")
-    }
-    let returned: std.codec.Codec[Result[R, Refused]] = std.codec.of()
-    match std.codec.decode(returned, reply) {
-        Ok(Ok(value)) => Ok(take value),
-        Ok(Error(why)) => Error(refusal(why)),
-        Error(_) => Error("The command returned an unreadable result."),
+fn command_error(why: datastar.CommandError[Refused]) -> String {
+    match why {
+        MissingKey => "The command carries no Idempotency-Key.",
+        BadKey => "The Idempotency-Key is malformed.",
+        TooLarge => "The command is too large.",
+        NotRun(_) => "The command did not run. Try again.",
+        BadReply => "The command returned an unreadable result.",
+        Refused(r) => refusal(r),
     }
 }
 
@@ -499,19 +483,19 @@ fn post_create(req: std.http.Request, _scratch: Region, mut _out: std.http.Respo
     if string.byte_len(title) == 0 {
         return bad_field("title", Invalid)
     }
-    let made: Result[u64, String] = run(req, context, create_key(), Create(title: take title))
-    match made {
-        Ok(id) => {
-            // Only the browser that sent the command has its title box cleared.
-            let mut s = datastar.signals()
-            datastar.set_text(mut s, "_title", "")
-            let mut text = string.from("Created ticket #")
-            string.push_u64(mut text, id)
-            datastar.set_text(mut s, "_status", text)
-            Ok(Reply(datastar.signals_reply(200u16, take s, false)?))
-        },
-        Error(why) => say(why),
-    }
+    datastar.run(req, context, create_key(), Create(title: take title), 2000u32, scoped fn(
+        made: Result[u64, datastar.CommandError[Refused]], mut s: datastar.Signals) {
+        match made {
+            Ok(id) => {
+                // Only the browser that sent the command has its title box cleared.
+                datastar.set_text(mut s, "_title", "")
+                let mut text = string.from("Created ticket #")
+                string.push_u64(mut text, id)
+                datastar.set_text(mut s, "_status", text)
+            },
+            Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
+        }
+    })
 }
 
 fn post_assign(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
@@ -528,11 +512,13 @@ fn post_assign(req: std.http.Request, _scratch: Region, mut _out: std.http.Respo
         }
         return say(issues)
     }
-    let done: Result[(), String] = run(req, context, assign_key(), Assign(id, tech))
-    match done {
-        Ok(_) => say("Assigned."),
-        Error(why) => say(why),
-    }
+    datastar.run(req, context, assign_key(), Assign(id, tech), 2000u32, scoped fn(done: Result[(),
+        datastar.CommandError[Refused]], mut s: datastar.Signals) {
+        match done {
+            Ok(_) => datastar.set_text(mut s, "_status", "Assigned."),
+            Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
+        }
+    })
 }
 
 fn post_delete(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
@@ -541,11 +527,13 @@ fn post_delete(req: std.http.Request, _scratch: Region, mut _out: std.http.Respo
         Ok(id) => id,
         Error(problem) => return bad_field("ticket", problem),
     }
-    let done: Result[(), String] = run(req, context, remove_key(), Remove(id))
-    match done {
-        Ok(_) => say("Deleted."),
-        Error(why) => say(why),
-    }
+    datastar.run(req, context, remove_key(), Remove(id), 2000u32, scoped fn(done: Result[(),
+        datastar.CommandError[Refused]], mut s: datastar.Signals) {
+        match done {
+            Ok(_) => datastar.set_text(mut s, "_status", "Deleted."),
+            Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
+        }
+    })
 }
 
 fn post_note(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
@@ -561,28 +549,18 @@ fn post_note(req: std.http.Request, _scratch: Region, mut _out: std.http.Respond
         (Error(problem), _) => return bad_field("ticket", problem),
         (_, Error(problem)) => return bad_field("text", problem),
     }
-    let done: Result[(), String] = run(req, context, note_key(), Note(id, text: take text))
-    match done {
-        Ok(_) => {
-            // The draft is cleared only by the reply to the command that saved it.
-            let mut s = datastar.signals()
-            datastar.set_text(mut s, "_note", "")
-            datastar.set_text(mut s, "_status", "Note saved.")
-            Ok(Reply(datastar.signals_reply(200u16, take s, false)?))
-        },
-        // A refused note leaves the draft where the technician typed it.
-        Error(why) => say(why),
-    }
-}
-
-fn command_route(path: String, handler: fn(std.http.Request, Region, mut std.http.Responder,
-    runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits, take key: Bytes) ->
-    runner.HttpHandlerRoute[()] {
-    let mut calls: List[Bytes] = list.new()
-    list.push(mut calls, take key)
-    runner.HttpHandlerRoute(method: "POST", path: string.from(path), handler: Scoped(handler),
-        calls: take calls, reads: list.new(), subscriptions: list.new(), renderer: None,
-        stream_bytes: None, arg_max: 4096u64, body_max: Some(4096u64), steps: None)
+    datastar.run(req, context, note_key(), Note(id, text: take text), 2000u32, scoped fn(
+        done: Result[(), datastar.CommandError[Refused]], mut s: datastar.Signals) {
+        match done {
+            Ok(_) => {
+                // The draft is cleared only by the reply to the command that saved it.
+                datastar.set_text(mut s, "_note", "")
+                datastar.set_text(mut s, "_status", "Note saved.")
+            },
+            // A refused note leaves the draft where the technician typed it.
+            Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
+        }
+    })
 }
 
 /// The bytes one board connection may hold: its image, staged Batches, the queued event and
@@ -591,19 +569,14 @@ pub const BOARD_ALLOWANCE: u64 = 1048576u64
 
 /// The managed routes. `allowance` is the board route's render allowance.
 pub fn routes(allowance: u64) -> List[runner.HttpHandlerRoute[()]] {
-    let mut all: List[runner.HttpHandlerRoute[()]] = list.new()
-    let mut subscriptions: List[Bytes] = list.new()
-    list.push(mut subscriptions, board_key())
-    list.push(mut all, runner.HttpHandlerRoute(method: "GET", path: "/board",
-        handler: Scoped(open_board), calls: list.new(), reads: list.new(),
-        subscriptions: take subscriptions,
-        renderer: Some(datastar.renderer("board", render, allowance, runner.DEFAULT_STEPS)),
-        stream_bytes: None, arg_max: 4096u64, body_max: Some(0u64), steps: None))
-    list.push(mut all, command_route("/create", post_create, create_key()))
-    list.push(mut all, command_route("/assign", post_assign, assign_key()))
-    list.push(mut all, command_route("/delete", post_delete, remove_key()))
-    list.push(mut all, command_route("/note", post_note, note_key()))
-    take all
+    [
+        datastar.page("/board", "board", board_key(), open_board, render, allowance,
+            runner.DEFAULT_STEPS),
+        datastar.command("/create", create_key(), post_create),
+        datastar.command("/assign", assign_key(), post_assign),
+        datastar.command("/delete", remove_key(), post_delete),
+        datastar.command("/note", note_key(), post_note),
+    ]
 }
 
 fn asset(body: Bytes, media: Bytes) -> Result[std.http.Outcome, std.http.HandlerError] {

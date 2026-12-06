@@ -270,6 +270,19 @@ fn check_assignment(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
     if dom.find(reassigned, b"#1 pump</strong><span class=\"tech\">tech-2</span>", 0) == None {
         return Error("a valid reassignment did not reach the new technician")
     }
+    // Missing Idempotency-Key and Place refusals frame as exact Datastar signal patches.
+    let mut no_key_headers: List[std.http_client.Header] = list.new()
+    list.push(mut no_key_headers, header("Authorization", b"Bearer dispatcher"))
+    let mut no_key_client = dial(n, c, addr, "POST", "/delete?ticket=999", take no_key_headers)?
+    let mut no_key_body: Bytes = list.with_capacity(4096u64)
+    while result.unwrap(std.http_client.read(mut no_key_client, mut no_key_body)) != 0u64 {}
+    std.http_client.close(take no_key_client)
+    if no_key_body !=
+        b"event: datastar-patch-signals\ndata: signals {\"_status\":\"The command carries no Idempotency-Key.\"}\n\n" {
+        return Error(result.unwrap(string.from_utf8(take no_key_body)))
+    }
+    command(n, c, addr, "/delete?ticket=999", stream, 4,
+        b"event: datastar-patch-signals\ndata: signals {\"_status\":\"That ticket was deleted.\"}\n\n")?
     Ok(())
 }
 

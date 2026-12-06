@@ -339,6 +339,77 @@ pub fn renderer(id: String, render_batch: fn(runner.HttpRenderBatch, Bytes) -> r
     runner.HttpRenderer(allowance, steps, render: render_batch, withdraw: arc.new(withdrawal(id)))
 }
 
+/// Builds a managed GET route for a live Datastar region.
+pub fn page[A: send](path: String, id: String, take key: Bytes, open: fn(std.http.Request, Region,
+    mut std.http.Responder, runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits,
+    render_batch: fn(runner.HttpRenderBatch, Bytes) -> runner.HttpRendered, allowance: u64,
+    steps: u64) -> runner.HttpHandlerRoute[A] {
+    let mut subscriptions: List[Bytes] = list.new()
+    list.push(mut subscriptions, take key)
+    runner.HttpHandlerRoute(method: "GET", path: string.from(path), handler: Scoped(open),
+        calls: list.new(), reads: list.new(), subscriptions: take subscriptions,
+        renderer: Some(renderer(id, render_batch, allowance, steps)), stream_bytes: None,
+        arg_max: 4096u64, body_max: Some(0u64), steps: None)
+}
+
+/// Builds a managed POST route for a Datastar command.
+pub fn command[A: send](path: String, take key: Bytes, handler: fn(std.http.Request, Region,
+    mut std.http.Responder, runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits) ->
+    runner.HttpHandlerRoute[A] {
+    let mut calls: List[Bytes] = list.new()
+    list.push(mut calls, take key)
+    runner.HttpHandlerRoute(method: "POST", path: string.from(path), handler: Scoped(handler),
+        calls: take calls, reads: list.new(), subscriptions: list.new(), renderer: None,
+        stream_bytes: None, arg_max: 4096u64, body_max: Some(4096u64), steps: None)
+}
+
+/// Why a Datastar command did not produce a typed reply.
+pub type CommandError[E] =
+    MissingKey
+    | BadKey
+    | TooLarge
+    | NotRun(runner.Outcome)
+    | BadReply
+    | Refused(E)
+
+fn run_call[A: codec, R: codec, E: codec](req: std.http.Request, context: runner.Ctx,
+    take key: Bytes, want: A, deadline_ms: u32) -> Result[R, CommandError[E]] waits {
+    let Some(raw) = std.http.field(req, b"idempotency-key") else {
+        return Error(MissingKey)
+    }
+    let Some((stream, p)) = runner.http_identity(raw) else {
+        return Error(BadKey)
+    }
+    let sent: std.codec.Codec[A] = std.codec.of()
+    let mut arg: Bytes = list.new()
+    if let Error(_) = std.codec.encode(sent, mut arg, want) {
+        return Error(TooLarge)
+    }
+    let outcome = runner.ctx.call(context,
+        runner.CallWant(key: take key, stream, p, arg: take arg, deadline_ms))
+    let reply = match take outcome {
+        Returned(take reply) => take reply,
+        other => return Error(NotRun(take other)),
+    }
+    let returned: std.codec.Codec[Result[R, E]] = std.codec.of()
+    match std.codec.decode(returned, reply) {
+        Ok(Ok(value)) => Ok(take value),
+        Ok(Error(why)) => Error(Refused(take why)),
+        Error(_) => Error(BadReply),
+    }
+}
+
+/// Runs a recovered command under the request's `Idempotency-Key`, decodes its typed
+/// `Result[R, E]`, and replies with one `datastar-patch-signals` event.
+pub fn run[A: codec, R: codec, E: codec](req: std.http.Request, context: runner.Ctx,
+    take key: Bytes, want: A, deadline_ms: u32, reply: scoped fn(Result[R, CommandError[E]],
+    mut Signals)) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    let outcome: Result[R, CommandError[E]] = run_call(req, context, take key, want, deadline_ms)
+    let mut s = signals()
+    reply(outcome, mut s)
+    Ok(Reply(signals_reply(200u16, take s, false)?))
+}
+
 /// Signals to patch in the browser that sent one command.
 pub opaque type Signals {
     out: Bytes,

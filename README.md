@@ -68,6 +68,20 @@ closed shadow DOM, or light DOM. Morph ownership can cover the host, its
 children, or neither. Set `ignore_morph` on both versions of a DOM node to
 preserve it through a morph. A `Root` signal binding emits `__root`.
 
+## Route and command constructors
+
+- `datastar.page(path, id, key, open, render_batch, allowance, steps)` builds a managed
+  `GET` `runner.HttpHandlerRoute` for one live Datastar region, wiring its subscription key
+  and `datastar.renderer`.
+- `datastar.command(path, key, handler)` builds a managed `POST` `runner.HttpHandlerRoute`
+  for one Datastar command, wiring its call key and request bounds.
+- `datastar.run(req, context, key, want, deadline_ms, reply)` reads `Idempotency-Key`,
+  encodes `want`, calls the recovered command, decodes `Result[R, E]` into
+  `Result[R, datastar.CommandError[E]]`, and answers with one `datastar-patch-signals`
+  response.
+
+See [examples/dispatch/board.hirsel](examples/dispatch/board.hirsel) for all three in use.
+
 ## One-shot HTTP responses
 
 `elements_reply(status, options, body)` accepts a typed HTML writer.
@@ -121,8 +135,8 @@ fn render(batch: runner.HttpRenderBatch, previous: Bytes) -> runner.HttpRendered
     datastar.render("board", 1, batch, previous, draw)
 }
 
-// In the managed route for GET /board:
-//   renderer: Some(datastar.renderer("board", render, 1048576, runner.DEFAULT_STEPS))
+// Managed route for GET /board:
+//   datastar.page("/board", "board", board_key(), open_board, render, 1048576, runner.DEFAULT_STEPS)
 ```
 
 Ticket 17 titled `Fix <login>` becomes one line of the event:

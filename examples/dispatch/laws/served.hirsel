@@ -24,8 +24,12 @@ fn net_error(problem: NetError) -> String {
     }
 }
 
-fn client_error(phase: String, method: String, target: String, problem: std.http_client.Error) ->
-    String {
+fn client_error(
+    phase: String,
+    method: String,
+    target: String,
+    problem: std.http_client.Error,
+) -> String {
     let mut detail = string.from("HTTP ")
     string.push(mut detail, phase)
     string.push(mut detail, " for ")
@@ -53,15 +57,24 @@ fn client_error(phase: String, method: String, target: String, problem: std.http
         UnsupportedSwitch => string.push(mut detail, "UnsupportedSwitch"),
         BodyFraming => string.push(mut detail, "BodyFraming"),
         TooLarge => string.push(mut detail, "TooLarge"),
+        TargetTooLarge => string.push(mut detail, "TargetTooLarge"),
+        FieldsTooLarge => string.push(mut detail, "FieldsTooLarge"),
         Deadline => string.push(mut detail, "Deadline"),
         Cancelled => string.push(mut detail, "Cancelled"),
     }
     take detail
 }
 
-fn check_served(c: Clock, r: Random, tasks: Tasks, n: Net, err: Stderr, telemetry: Telemetry,
-    allowance: u64, check: fn(Net, Clock, Addr) -> Result[(), String] waits) -> Result[(),
-    ()] waits {
+fn check_served(
+    c: Clock,
+    r: Random,
+    tasks: Tasks,
+    n: Net,
+    err: Stderr,
+    telemetry: Telemetry,
+    allowance: u64,
+    check: fn(Net, Clock, Addr) -> Result[(), String] waits,
+) -> Result[(), ()] waits {
     let config = board.config(n, c, r, tasks, std.net.localhost(0u16), err, telemetry, allowance)
     let served = match runner.fixture.start(take config, 5000u64) {
         Ok(take served) => take served,
@@ -84,20 +97,40 @@ fn header(name: String, value: Bytes) -> std.http_client.Header {
     std.http_client.Header(name: clone(name), value: Public(std.http.copy_bytes(value)))
 }
 
-fn dial(n: Net, c: Clock, addr: Addr, method: String, target: String, take headers: List[
-    std.http_client.Header]) -> Result[std.http_client.Connection, String] waits {
-    let req = std.http_client.Request(method: clone(method), target: clone(target),
-        headers: take headers, body: Fixed(0u64))
-    let mut client = std.http_client.dial(n, addr, "board", c, take req,
-        std.clock.deadline_after_ms(host.mono_ns(c), 10000u64)) ?=> |e| client_error("dial", method,
-        target, e)
-    std.http_client.finish_request(mut client, 65536u64) ?=> |e| client_error("finish request",
-        method, target, e)
+fn dial(
+    n: Net,
+    c: Clock,
+    addr: Addr,
+    method: String,
+    target: String,
+    take headers: List[std.http_client.Header],
+) -> Result[std.http_client.Connection, String] waits {
+    let req = std.http_client.Request(
+        method: clone(method),
+        target: clone(target),
+        headers: take headers,
+        body: Fixed(0u64),
+    )
+    let mut client = std.http_client.dial(
+        n,
+        addr,
+        "board",
+        c,
+        take req,
+        std.clock.deadline_after_ms(host.mono_ns(c), 10000u64),
+    )
+        ?=> |e| client_error("dial", method, target, e)
+    std.http_client.finish_request(mut client, 65536u64)
+        ?=> |e| client_error("finish request", method, target, e)
     Ok(take client)
 }
 
-fn watch(n: Net, c: Clock, addr: Addr, who: Bytes) -> Result[std.http_client.Connection,
-    String] waits {
+fn watch(
+    n: Net,
+    c: Clock,
+    addr: Addr,
+    who: Bytes,
+) -> Result[std.http_client.Connection, String] waits {
     let mut headers: List[std.http_client.Header] = list.new()
     list.push(mut headers, header("Authorization", who))
     list.push(mut headers, header("Accept", b"text/event-stream"))
@@ -123,8 +156,15 @@ fn event(mut client: std.http_client.Connection) -> Bytes waits {
 }
 
 // Sends one command as the dispatcher and requires the reply to name `done`.
-fn command(n: Net, c: Clock, addr: Addr, target: String, stream: String, p: u64, done: Bytes) ->
-    Result[(), String] waits {
+fn command(
+    n: Net,
+    c: Clock,
+    addr: Addr,
+    target: String,
+    stream: String,
+    p: u64,
+    done: Bytes,
+) -> Result[(), String] waits {
     let mut key = string.from("\"")
     string.push(mut key, stream)
     string.push(mut key, ".")
@@ -173,8 +213,14 @@ fn stream_id(c: Clock) -> String {
 }
 
 @test
-fn a_render_over_the_route_allowance_is_refused_before_headers(c: Clock, r: Random, tasks: Tasks,
-    n: Net, err: Stderr, telemetry: Telemetry) -> Result[(), ()] waits {
+fn a_render_over_the_route_allowance_is_refused_before_headers(
+    c: Clock,
+    r: Random,
+    tasks: Tasks,
+    n: Net,
+    err: Stderr,
+    telemetry: Telemetry,
+) -> Result[(), ()] waits {
     // The empty board alone is longer than 64 bytes.
     check_served(c, r, tasks, n, err, telemetry, 64u64, check_render_refusal)
 }
@@ -194,8 +240,14 @@ fn check_render_refusal(n: Net, c: Clock, addr: Addr) -> Result[(), String] wait
 const EMPTY: String = "<main><div id=\"board\"></div></main>"
 
 @test
-fn assignment_rejects_bad_fields_without_clearing_the_ticket(c: Clock, r: Random, tasks: Tasks,
-    n: Net, err: Stderr, telemetry: Telemetry) -> Result[(), ()] waits {
+fn assignment_rejects_bad_fields_without_clearing_the_ticket(
+    c: Clock,
+    r: Random,
+    tasks: Tasks,
+    n: Net,
+    err: Stderr,
+    telemetry: Telemetry,
+) -> Result[(), ()] waits {
     check_served(c, r, tasks, n, err, telemetry, board.BOARD_ALLOWANCE, check_assignment)
 }
 
@@ -209,8 +261,8 @@ fn board_snapshot(n: Net, c: Clock, addr: Addr, who: Bytes) -> Result[Bytes, Str
 fn assignment_still_held(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
     let dispatcher = board_snapshot(n, c, addr, b"Bearer dispatcher")?
     let technician = board_snapshot(n, c, addr, b"Bearer tech-1")?
-    if dom.find(dispatcher, b"#1 pump</strong><span class=\"tech\">tech-1</span>", 0) == None ||
-        dom.find(technician, b"data-ticket=\"1\"", 0) == None {
+    if dom.find(dispatcher, b"#1 pump</strong><span class=\"tech\">tech-1</span>", 0) == None
+        || dom.find(technician, b"data-ticket=\"1\"", 0) == None {
         return Error("an invalid assignment cleared the ticket or its technician index")
     }
     Ok(())
@@ -219,7 +271,8 @@ fn assignment_still_held(n: Net, c: Clock, addr: Addr) -> Result[(), String] wai
 fn bad_escape(n: Net, c: Clock, addr: Addr, stream: String) -> Result[(), String] waits {
     // The typed HTTP client refuses an invalid escape before it sends the request.
     let mut req = string.from(
-        "POST /assign?ticket=1&tech=%zz HTTP/1.1\r\nHost: board\r\nAuthorization: Bearer dispatcher\r\nIdempotency-Key: \"")
+        "POST /assign?ticket=1&tech=%zz HTTP/1.1\r\nHost: board\r\nAuthorization: Bearer dispatcher\r\nIdempotency-Key: \"",
+    )
     string.push(mut req, stream)
     string.push(mut req, ".2\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
     let due = std.clock.deadline_after_ms(host.mono_ns(c), 10000u64)
@@ -230,8 +283,9 @@ fn bad_escape(n: Net, c: Clock, addr: Addr, stream: String) -> Result[(), String
     let mut reply: Bytes = list.with_capacity(4096u64)
     while result.unwrap(host.recv_bounded(mut input, mut reply, 4096u64, At(c, due))) != 0u64 {}
     let mut head = std.http1.head()
-    if std.http1.response(reply, mut head) != Complete || head.status != 200u16 || dom.find(reply,
-        b"tech: bad escape", head.end) == None {
+    if std.http1.response(reply, mut head) != Complete
+        || head.status != 200u16
+        || dom.find(reply, b"tech: bad escape", head.end) == None {
         return Error(result.unwrap(string.from_utf8(take reply)))
     }
     Ok(())
@@ -261,8 +315,8 @@ fn check_assignment(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
     command(n, c, addr, "/assign?ticket=1&tech=0", stream, 2, b"Assigned.")?
     let dispatcher = board_snapshot(n, c, addr, b"Bearer dispatcher")?
     let technician = board_snapshot(n, c, addr, b"Bearer tech-1")?
-    if dom.find(dispatcher, b"#1 pump</strong><span class=\"tech\">unassigned</span>", 0) == None ||
-        dom.find(technician, b"data-ticket=\"1\"", 0) != None {
+    if dom.find(dispatcher, b"#1 pump</strong><span class=\"tech\">unassigned</span>", 0) == None
+        || dom.find(technician, b"data-ticket=\"1\"", 0) != None {
         return Error("an explicit unassign did not clear the ticket and its technician index")
     }
     command(n, c, addr, "/assign?ticket=1&tech=2", stream, 3, b"Assigned.")?
@@ -277,18 +331,31 @@ fn check_assignment(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
     let mut no_key_body: Bytes = list.with_capacity(4096u64)
     while result.unwrap(std.http_client.read(mut no_key_client, mut no_key_body)) != 0u64 {}
     std.http_client.close(take no_key_client)
-    if no_key_body !=
-        b"event: datastar-patch-signals\ndata: signals {\"_status\":\"The command carries no Idempotency-Key.\"}\n\n" {
+    if no_key_body
+        != b"event: datastar-patch-signals\ndata: signals {\"_status\":\"The command carries no Idempotency-Key.\"}\n\n" {
         return Error(result.unwrap(string.from_utf8(take no_key_body)))
     }
-    command(n, c, addr, "/delete?ticket=999", stream, 4,
-        b"event: datastar-patch-signals\ndata: signals {\"_status\":\"That ticket was deleted.\"}\n\n")?
+    command(
+        n,
+        c,
+        addr,
+        "/delete?ticket=999",
+        stream,
+        4,
+        b"event: datastar-patch-signals\ndata: signals {\"_status\":\"That ticket was deleted.\"}\n\n",
+    )?
     Ok(())
 }
 
 @test
-fn a_delete_after_a_missed_delta_repairs_on_reconnect(c: Clock, r: Random, tasks: Tasks, n: Net,
-    err: Stderr, telemetry: Telemetry) -> Result[(), ()] waits {
+fn a_delete_after_a_missed_delta_repairs_on_reconnect(
+    c: Clock,
+    r: Random,
+    tasks: Tasks,
+    n: Net,
+    err: Stderr,
+    telemetry: Telemetry,
+) -> Result[(), ()] waits {
     check_served(c, r, tasks, n, err, telemetry, board.BOARD_ALLOWANCE, check_reconnect)
 }
 

@@ -52,8 +52,13 @@ pub fn ds(mut a: html.Attrs, plugin: Plugin, build: scoped fn(mut html.Expr)) {
     html.data_expression(mut a, option.unwrap(html.data_key(string.from(name))), build)
 }
 
-pub fn ds_key(mut a: html.Attrs, which: Keyed, key: html.Name, scope: Scope, build: scoped fn(
-    mut html.Expr)) {
+pub fn ds_key(
+    mut a: html.Attrs,
+    which: Keyed,
+    key: html.Name,
+    scope: Scope,
+    build: scoped fn(mut html.Expr),
+) {
     let prefix = match which {
         Class => "class",
         Signals => "signals",

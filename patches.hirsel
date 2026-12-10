@@ -28,8 +28,13 @@ pub type PatchOptions {
 }
 
 pub fn patch_options() -> PatchOptions {
-    PatchOptions(selector: None, mode: Outer, namespace: Html, view_transition: false,
-        transition_selector: None)
+    PatchOptions(
+        selector: None,
+        mode: Outer,
+        namespace: Html,
+        view_transition: false,
+        transition_selector: None,
+    )
 }
 
 pub type PatchError = MissingSelector | Render(html.Error) | Http(std.http.ResponseError)
@@ -40,8 +45,10 @@ fn line(mut data: Bytes, key: Bytes, value: String) {
     list.push(mut data, b'\n')
 }
 
-pub fn patch_elements(opts: PatchOptions, body: scoped fn(mut html.Writer)) -> Result[Bytes,
-    PatchError] {
+pub fn patch_elements(
+    opts: PatchOptions,
+    body: scoped fn(mut html.Writer),
+) -> Result[Bytes, PatchError] {
     let mut data: Bytes = list.new()
     let mode = match opts.mode {
         Outer => "outer",
@@ -81,15 +88,21 @@ pub fn patch_elements(opts: PatchOptions, body: scoped fn(mut html.Writer)) -> R
     Ok(single_event("datastar-patch-elements", data))
 }
 
-pub fn elements_reply(status: u16, opts: PatchOptions, body: scoped fn(mut html.Writer)) -> Result[
-    std.http.Response, PatchError] {
+pub fn elements_reply(
+    status: u16,
+    opts: PatchOptions,
+    body: scoped fn(mut html.Writer),
+) -> Result[std.http.Response, PatchError] {
     let data = patch_elements(opts, body)?
     let response = event_reply(status, take data) ?=> |e| Http(e)
     Ok(take response)
 }
 
-pub fn signals_reply(status: u16, take values: Signals, only_if_missing: bool) -> Result[
-    std.http.Response, std.http.ResponseError] {
+pub fn signals_reply(
+    status: u16,
+    take values: Signals,
+    only_if_missing: bool,
+) -> Result[std.http.Response, std.http.ResponseError] {
     event_reply(status, patch_signals(take values, only_if_missing))
 }
 

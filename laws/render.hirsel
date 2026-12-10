@@ -4,18 +4,26 @@ fn draw(part: datastar.Part, mut el: datastar.Element) {
         Value(raw) => {
             if list.len(raw) != 0 {
                 let shown = result.unwrap(std.codec.take_string(raw, mut at))
-                datastar.div(mut el, html.plain, scoped fn(mut c: html.Writer) {
-                    html.text(mut c, shown)
-                })
+                datastar.div(
+                    mut el,
+                    html.plain,
+                    scoped fn(mut c: html.Writer) {
+                        html.text(mut c, shown)
+                    },
+                )
             }
         },
         Row(value, ..) => {
             let title = result.unwrap(std.codec.take_string(value, mut at))
-            datastar.div(mut el, scoped fn(mut a: html.Attrs) {
-                html.attr(mut a, Title, title)
-            }, scoped fn(mut c: html.Writer) {
-                html.span_text(mut c, html.plain, title)
-            })
+            datastar.div(
+                mut el,
+                scoped fn(mut a: html.Attrs) {
+                    html.attr(mut a, Title, title)
+                },
+                scoped fn(mut c: html.Writer) {
+                    html.span_text(mut c, html.plain, title)
+                },
+            )
         },
     }
 }
@@ -58,8 +66,12 @@ fn rows_of(count: u32, body: Bytes) -> Bytes {
     take out
 }
 
-fn rendered(complete: bool, encoded: Option[Bytes], rows: Bytes, previous: Bytes) ->
-    runner.HttpRendered {
+fn rendered(
+    complete: bool,
+    encoded: Option[Bytes],
+    rows: Bytes,
+    previous: Bytes,
+) -> runner.HttpRendered {
     let value: Option[View[Bytes]] = match encoded {
         Some(raw) => Some(list.slice(raw, 0, list.len(raw))),
         None => None,
@@ -70,8 +82,19 @@ fn rendered(complete: bool, encoded: Option[Bytes], rows: Bytes, previous: Bytes
     } else {
         Some(list.slice(no_events, 0, list.len(no_events)))
     }
-    datastar.render("t", 2, runner.HttpRenderBatch(version: 1, complete, value,
-        rows: list.slice(rows, 0, list.len(rows)), events), previous, draw)
+    datastar.render(
+        "t",
+        2,
+        runner.HttpRenderBatch(
+            version: 1,
+            complete,
+            value,
+            rows: list.slice(rows, 0, list.len(rows)),
+            events,
+        ),
+        previous,
+        draw,
+    )
 }
 
 const EMPTY: String = "<main><div id=\"t\"></div></main>"
@@ -108,14 +131,22 @@ fn deltas_fold_to_the_document_of_a_fresh_complete() -> Result[(), ()] {
     push_row(mut second, 0u16, b"d", Some("D2"))
     let two = rendered(false, None, rows_of(4u32, second), one.image)
     let mut row_patches: Bytes = list.new()
-    list.append(mut row_patches,
-        b"event: datastar-patch-elements\ndata: mode after\ndata: selector #t-0-64\ndata: elements <div id=\"t-0-65\" title=\"E\"><span>E</span></div>\n\n")
-    list.append(mut row_patches,
-        b"event: datastar-patch-elements\ndata: mode prepend\ndata: selector #t-0\ndata: elements <div id=\"t-0-61\" title=\"A\"><span>A</span></div>\n\n")
-    list.append(mut row_patches,
-        b"event: datastar-patch-elements\ndata: mode after\ndata: selector #t-0-62\ndata: elements <div id=\"t-0-63\" title=\"C\"><span>C</span></div>\n\n")
-    list.append(mut row_patches,
-        b"event: datastar-patch-elements\ndata: elements <div id=\"t-0-64\" title=\"D2\"><span>D2</span></div>\n\n")
+    list.append(
+        mut row_patches,
+        b"event: datastar-patch-elements\ndata: mode after\ndata: selector #t-0-64\ndata: elements <div id=\"t-0-65\" title=\"E\"><span>E</span></div>\n\n",
+    )
+    list.append(
+        mut row_patches,
+        b"event: datastar-patch-elements\ndata: mode prepend\ndata: selector #t-0\ndata: elements <div id=\"t-0-61\" title=\"A\"><span>A</span></div>\n\n",
+    )
+    list.append(
+        mut row_patches,
+        b"event: datastar-patch-elements\ndata: mode after\ndata: selector #t-0-62\ndata: elements <div id=\"t-0-63\" title=\"C\"><span>C</span></div>\n\n",
+    )
+    list.append(
+        mut row_patches,
+        b"event: datastar-patch-elements\ndata: elements <div id=\"t-0-64\" title=\"D2\"><span>D2</span></div>\n\n",
+    )
     if two.event != row_patches {
         fail(result.unwrap(string.from_utf8(std.http.copy_bytes(two.event))))
     }

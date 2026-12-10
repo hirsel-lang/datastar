@@ -18,8 +18,12 @@ pub fn schema(mut d: store.Declare) -> Result[Tables, store.Error] {
     let by_id: std.codec.Codec[Ticket] = std.codec.of()
     let by_tech: std.codec.Codec[Ticket] = std.codec.of()
     let ticket_rows = store.declare_table(mut d, "tickets", std.codec.key_u64(), take by_id)?
-    let assigned_rows = store.declare_table(mut d, "assigned", std.codec.key_string(),
-        take by_tech)?
+    let assigned_rows = store.declare_table(
+        mut d,
+        "assigned",
+        std.codec.key_string(),
+        take by_tech,
+    )?
     let count: std.codec.Codec[u64] = std.codec.of()
     let counter_rows = store.declare_table(mut d, "counter", std.codec.key_u8(), take count)?
     let tickets = store.finish(mut d, take ticket_rows)?
@@ -65,8 +69,10 @@ fn role_name(tech: u8) -> String {
 
 /// Demo credentials: `<name>` or `<name>.<expiry in wall-clock ms>`. A real deployment
 /// verifies a signed token here.
-pub fn bind(_seed: (), credential: Bytes) -> Result[runner.BindAnswer[runner.BoundCaller],
-    runner.BindRefusal] {
+pub fn bind(
+    _seed: (),
+    credential: Bytes,
+) -> Result[runner.BindAnswer[runner.BoundCaller], runner.BindRefusal] {
     let mut raw = list.slice(credential, 0, list.len(credential))
     if list.len(raw) > 7 && list.slice(raw, 0, 7) == b"Bearer " {
         raw = list.slice(credential, 7, list.len(credential))
@@ -76,8 +82,8 @@ pub fn bind(_seed: (), credential: Bytes) -> Result[runner.BindAnswer[runner.Bou
     for i in 0u64 .. list.len(raw) {
         if raw[i] == b'.' {
             name_end = i
-            let at = int.parse_decimal_span(raw, i + 1, list.len(raw),
-                999999999999999u64) ?=> |_| Rejected
+            let at = int.parse_decimal_span(raw, i + 1, list.len(raw), 999999999999999u64)
+                ?=> |_| Rejected
             expires = Some(at)
             break
         }
@@ -88,7 +94,8 @@ pub fn bind(_seed: (), credential: Bytes) -> Result[runner.BindAnswer[runner.Bou
     }
     Ok(Named(runner.BoundCaller(
         caller: store.Caller(issuer: 2u8, subject: std.http.copy_bytes(name)),
-        expires_at_ms: expires)))
+        expires_at_ms: expires,
+    )))
 }
 
 pub type Viewer: codec {
@@ -101,16 +108,26 @@ fn no_room[T](take _e: T) -> Capacity {
 
 /// The dispatcher's answer covers every ticket. A technician's covers their own range of
 /// `assigned`, so a ticket assigned to someone else is never in their Batches.
-pub fn board(_tx: store.Tx, h: Tables, caller: runner.Caller, take _arg: ()) -> Result[
-    runner.Answer[Viewer], Capacity] {
+pub fn board(
+    _tx: store.Tx,
+    h: Tables,
+    caller: runner.Caller,
+    take _arg: (),
+) -> Result[runner.Answer[Viewer], Capacity] {
     let mut visible = runner.covers()
     let who = match role(caller) {
         Some(tech) => {
             if tech == 0u8 {
                 runner.cover(mut visible, "tickets", h.tickets, Unbounded, Unbounded) ?=> no_room
             } else {
-                runner.cover(mut visible, "assigned", h.assigned, Included(assigned_key(tech,
-                    0u64)), Included(assigned_key(tech, LAST_ID))) ?=> no_room
+                runner.cover(
+                    mut visible,
+                    "assigned",
+                    h.assigned,
+                    Included(assigned_key(tech, 0u64)),
+                    Included(assigned_key(tech, LAST_ID)),
+                )
+                    ?=> no_room
             }
             role_name(tech)
         },
@@ -161,8 +178,8 @@ fn dispatcher(caller: runner.Caller) -> Result[(), Refused] {
 fn save(mut tx: store.Tx, h: Tables, ticket: Ticket) -> Result[(), Refused] {
     store.put(mut tx, h.tickets, ticket.id, clone(ticket)) ?=> stored
     if ticket.tech != 0u8 {
-        store.put(mut tx, h.assigned, assigned_key(ticket.tech, ticket.id), clone(
-            ticket)) ?=> stored
+        store.put(mut tx, h.assigned, assigned_key(ticket.tech, ticket.id), clone(ticket))
+            ?=> stored
     }
     Ok(())
 }
@@ -171,8 +188,12 @@ pub type Create: codec {
     title: String,
 }
 
-pub fn create(mut tx: store.Tx, h: Tables, caller: runner.Caller, take want: Create) -> Result[u64,
-    Refused] {
+pub fn create(
+    mut tx: store.Tx,
+    h: Tables,
+    caller: runner.Caller,
+    take want: Create,
+) -> Result[u64, Refused] {
     dispatcher(caller)?
     let last = match store.fetch(tx, h.counter, 0u8) ?=> stored {
         Some(n) => n,
@@ -190,8 +211,12 @@ pub type Assign: codec {
     tech: u8,
 }
 
-pub fn assign(mut tx: store.Tx, h: Tables, caller: runner.Caller, take want: Assign) -> Result[(),
-    Refused] {
+pub fn assign(
+    mut tx: store.Tx,
+    h: Tables,
+    caller: runner.Caller,
+    take want: Assign,
+) -> Result[(), Refused] {
     dispatcher(caller)?
     if want.tech > TECHS {
         return Error(NoTech)
@@ -211,8 +236,12 @@ pub type Remove: codec {
     id: u64,
 }
 
-pub fn remove(mut tx: store.Tx, h: Tables, caller: runner.Caller, take want: Remove) -> Result[(),
-    Refused] {
+pub fn remove(
+    mut tx: store.Tx,
+    h: Tables,
+    caller: runner.Caller,
+    take want: Remove,
+) -> Result[(), Refused] {
     dispatcher(caller)?
     let Some(ticket) = store.fetch(tx, h.tickets, want.id) ?=> stored else {
         return Error(NoTicket)
@@ -229,8 +258,12 @@ pub type Note: codec {
     text: String,
 }
 
-pub fn note(mut tx: store.Tx, h: Tables, caller: runner.Caller, take want: Note) -> Result[(),
-    Refused] {
+pub fn note(
+    mut tx: store.Tx,
+    h: Tables,
+    caller: runner.Caller,
+    take want: Note,
+) -> Result[(), Refused] {
     let Some(who) = role(caller) else {
         return Error(NotYours)
     }
@@ -262,10 +295,23 @@ pub fn place(mut r: runner.Registry[(), Tables]) -> Result[(), runner.RegisterEr
     runner.transact_recovered(mut r, code.describe(remove), ENTRY_BYTES, runner.DEFAULT_STEPS)?
     runner.transact_recovered(mut r, code.describe(note), ENTRY_BYTES, runner.DEFAULT_STEPS)?
     // The page reads this one as plain JSON with fetch. It needs no Datastar.
-    runner.bind(mut r, runner.HttpBinding(op: "summary", method: Get, path: "/summary",
-        entry: summary_key(), fields: list.new(), mode: Read, ok_status: 200u16,
-        error_status: 422u16, body_max: 0u64, arg_max: 4096u64, deadline_ms: 2000u64,
-        steps: runner.DEFAULT_STEPS))
+    runner.bind(
+        mut r,
+        runner.HttpBinding(
+            op: "summary",
+            method: Get,
+            path: "/summary",
+            entry: summary_key(),
+            fields: list.new(),
+            mode: Read,
+            ok_status: 200u16,
+            error_status: 422u16,
+            body_max: 0u64,
+            arg_max: 4096u64,
+            deadline_ms: 2000u64,
+            steps: runner.DEFAULT_STEPS,
+        ),
+    )
 }
 
 const TICKET: html.Name = option.unwrap(html.name("ticket"))
@@ -278,17 +324,25 @@ const SELECTED: html.Name = option.unwrap(html.name("selected"))
 
 // A button that posts `path?ticket=<id><rest>` as a command.
 fn button(mut h: html.Writer, label: String, path: FrozenBytes, id: u64, rest: FrozenBytes) {
-    html.button_text(mut h, scoped fn(mut a: html.Attrs) {
-        html.button_type(mut a, Button)
-        datastar.on(mut a, CLICK_STOP, scoped fn(mut e: html.Expr) {
-            html.js(mut e, b"@post('")
-            html.js(mut e, path)
-            html.js(mut e, b"?ticket=")
-            html.js_u64(mut e, id)
-            html.js(mut e, rest)
-            html.js(mut e, b"', command())")
-        })
-    }, label)
+    html.button_text(
+        mut h,
+        scoped fn(mut a: html.Attrs) {
+            html.button_type(mut a, Button)
+            datastar.on(
+                mut a,
+                CLICK_STOP,
+                scoped fn(mut e: html.Expr) {
+                    html.js(mut e, b"@post('")
+                    html.js(mut e, path)
+                    html.js(mut e, b"?ticket=")
+                    html.js_u64(mut e, id)
+                    html.js(mut e, rest)
+                    html.js(mut e, b"', command())")
+                },
+            )
+        },
+        label,
+    )
 }
 
 fn draw(part: datastar.Part, mut el: datastar.Element) {
@@ -299,58 +353,88 @@ fn draw(part: datastar.Part, mut el: datastar.Element) {
             }
             let codec: std.codec.Codec[Viewer] = std.codec.of()
             let viewer = result.unwrap(std.codec.decode(codec, raw))
-            datastar.div(mut el, scoped fn(mut a: html.Attrs) {
-                html.class(mut a, "viewer")
-            }, scoped fn(mut c: html.Writer) {
-                html.text(mut c, "Signed in as ")
-                html.text(mut c, viewer.role)
-            })
+            datastar.div(
+                mut el,
+                scoped fn(mut a: html.Attrs) {
+                    html.class(mut a, "viewer")
+                },
+                scoped fn(mut c: html.Writer) {
+                    html.text(mut c, "Signed in as ")
+                    html.text(mut c, viewer.role)
+                },
+            )
         },
         Row(slot, value, ..) => {
             let codec: std.codec.Codec[Ticket] = std.codec.of()
             let ticket = result.unwrap(std.codec.decode(codec, value))
-            datastar.div(mut el, scoped fn(mut a: html.Attrs) {
-                html.class(mut a, "ticket")
-                html.data_u64(mut a, TICKET, ticket.id)
-                datastar.on(mut a, CLICK, scoped fn(mut e: html.Expr) {
-                    html.js(mut e, b"$_sel = ")
-                    html.js_u64(mut e, ticket.id)
-                })
-                datastar.ds_key(mut a, Class, SELECTED, Local, scoped fn(mut e: html.Expr) {
-                    html.js(mut e, b"$_sel == ")
-                    html.js_u64(mut e, ticket.id)
-                })
-            }, scoped fn(mut c: html.Writer) {
-                html.strong(mut c, html.plain, scoped fn(mut t: html.Writer) {
-                    html.text(mut t, "#")
-                    html.text_u64(mut t, ticket.id)
-                    html.text(mut t, " ")
-                    html.text(mut t, ticket.title)
-                })
-                html.span(mut c, scoped fn(mut a: html.Attrs) {
-                    html.class(mut a, "tech")
-                }, scoped fn(mut t: html.Writer) {
-                    if ticket.tech == 0u8 {
-                        html.text(mut t, "unassigned")
-                    } else {
-                        html.text(mut t, role_name(ticket.tech))
+            datastar.div(
+                mut el,
+                scoped fn(mut a: html.Attrs) {
+                    html.class(mut a, "ticket")
+                    html.data_u64(mut a, TICKET, ticket.id)
+                    datastar.on(
+                        mut a,
+                        CLICK,
+                        scoped fn(mut e: html.Expr) {
+                            html.js(mut e, b"$_sel = ")
+                            html.js_u64(mut e, ticket.id)
+                        },
+                    )
+                    datastar.ds_key(
+                        mut a,
+                        Class,
+                        SELECTED,
+                        Local,
+                        scoped fn(mut e: html.Expr) {
+                            html.js(mut e, b"$_sel == ")
+                            html.js_u64(mut e, ticket.id)
+                        },
+                    )
+                },
+                scoped fn(mut c: html.Writer) {
+                    html.strong(
+                        mut c,
+                        html.plain,
+                        scoped fn(mut t: html.Writer) {
+                            html.text(mut t, "#")
+                            html.text_u64(mut t, ticket.id)
+                            html.text(mut t, " ")
+                            html.text(mut t, ticket.title)
+                        },
+                    )
+                    html.span(
+                        mut c,
+                        scoped fn(mut a: html.Attrs) {
+                            html.class(mut a, "tech")
+                        },
+                        scoped fn(mut t: html.Writer) {
+                            if ticket.tech == 0u8 {
+                                html.text(mut t, "unassigned")
+                            } else {
+                                html.text(mut t, role_name(ticket.tech))
+                            }
+                        },
+                    )
+                    if list.len(string.as_bytes(ticket.note)) != 0 {
+                        html.p_text(
+                            mut c,
+                            scoped fn(mut a: html.Attrs) {
+                                html.class(mut a, "note")
+                            },
+                            ticket.note,
+                        )
                     }
-                })
-                if list.len(string.as_bytes(ticket.note)) != 0 {
-                    html.p_text(mut c, scoped fn(mut a: html.Attrs) {
-                        html.class(mut a, "note")
-                    }, ticket.note)
-                }
-                // Slot 0 is the dispatcher's list.
-                if slot == 0 {
-                    button(mut c, "Assign tech-1", b"/assign", ticket.id, b"&tech=1")
-                    button(mut c, "Assign tech-2", b"/assign", ticket.id, b"&tech=2")
-                    if ticket.tech != 0u8 {
-                        button(mut c, "Unassign", b"/assign", ticket.id, b"&tech=0")
+                    // Slot 0 is the dispatcher's list.
+                    if slot == 0 {
+                        button(mut c, "Assign tech-1", b"/assign", ticket.id, b"&tech=1")
+                        button(mut c, "Assign tech-2", b"/assign", ticket.id, b"&tech=2")
+                        if ticket.tech != 0u8 {
+                            button(mut c, "Unassign", b"/assign", ticket.id, b"&tech=0")
+                        }
+                        button(mut c, "Delete", b"/delete", ticket.id, b"")
                     }
-                    button(mut c, "Delete", b"/delete", ticket.id, b"")
-                }
-            })
+                },
+            )
         },
     }
 }
@@ -363,8 +447,12 @@ fn board_key() -> Bytes {
     runner.client.view_entry_key(runner.client.query_as_entry(code.describe(board), board_slots()))
 }
 
-fn open_board(_req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
-    context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+fn open_board(
+    _req: std.http.Request,
+    _scratch: Region,
+    mut _out: std.http.Responder,
+    context: runner.Ctx,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
     runner.ctx.subscribe(context, board_key(), list.new())
 }
 
@@ -442,17 +530,22 @@ fn form_issue(mut issues: String, name: String, problem: FormProblem) {
     }
     string.push(mut issues, name)
     string.push(mut issues, ": ")
-    string.push(mut issues, match problem {
-        Missing => "missing",
-        Repeated => "repeated",
-        BadEscape => "bad escape",
-        BadUtf8 => "invalid UTF-8",
-        Invalid => "invalid",
-    })
+    string.push(
+        mut issues,
+        match problem {
+            Missing => "missing",
+            Repeated => "repeated",
+            BadEscape => "bad escape",
+            BadUtf8 => "invalid UTF-8",
+            Invalid => "invalid",
+        },
+    )
 }
 
-fn bad_field(name: String, problem: FormProblem) -> Result[std.http.Outcome,
-    std.http.HandlerError] {
+fn bad_field(
+    name: String,
+    problem: FormProblem,
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let mut issue = string.new()
     form_issue(mut issue, name, problem)
     say(issue)
@@ -474,8 +567,12 @@ fn note_key() -> Bytes {
     runner.client.entry_key(runner.client.transact_entry(code.describe(note)))
 }
 
-fn post_create(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
-    context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+fn post_create(
+    req: std.http.Request,
+    _scratch: Region,
+    mut _out: std.http.Responder,
+    context: runner.Ctx,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
     let title = match form_text(req, "title") {
         Ok(take title) => take title,
         Error(problem) => return bad_field("title", problem),
@@ -483,23 +580,33 @@ fn post_create(req: std.http.Request, _scratch: Region, mut _out: std.http.Respo
     if string.byte_len(title) == 0 {
         return bad_field("title", Invalid)
     }
-    datastar.run(req, context, create_key(), Create(title: take title), 2000u32, scoped fn(
-        made: Result[u64, datastar.CommandError[Refused]], mut s: datastar.Signals) {
-        match made {
-            Ok(id) => {
-                // Only the browser that sent the command has its title box cleared.
-                datastar.set_text(mut s, "_title", "")
-                let mut text = string.from("Created ticket #")
-                string.push_u64(mut text, id)
-                datastar.set_text(mut s, "_status", text)
-            },
-            Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
-        }
-    })
+    datastar.run(
+        req,
+        context,
+        create_key(),
+        Create(title: take title),
+        2000u32,
+        scoped fn(made: Result[u64, datastar.CommandError[Refused]], mut s: datastar.Signals) {
+            match made {
+                Ok(id) => {
+                    // Only the browser that sent the command has its title box cleared.
+                    datastar.set_text(mut s, "_title", "")
+                    let mut text = string.from("Created ticket #")
+                    string.push_u64(mut text, id)
+                    datastar.set_text(mut s, "_status", text)
+                },
+                Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
+            }
+        },
+    )
 }
 
-fn post_assign(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
-    context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+fn post_assign(
+    req: std.http.Request,
+    _scratch: Region,
+    mut _out: std.http.Responder,
+    context: runner.Ctx,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
     let ticket = ticket_id(req)
     let choice = tech_id(req)
     let (Ok(id), Ok(tech)) = (ticket, choice) else {
@@ -512,32 +619,52 @@ fn post_assign(req: std.http.Request, _scratch: Region, mut _out: std.http.Respo
         }
         return say(issues)
     }
-    datastar.run(req, context, assign_key(), Assign(id, tech), 2000u32, scoped fn(done: Result[(),
-        datastar.CommandError[Refused]], mut s: datastar.Signals) {
-        match done {
-            Ok(_) => datastar.set_text(mut s, "_status", "Assigned."),
-            Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
-        }
-    })
+    datastar.run(
+        req,
+        context,
+        assign_key(),
+        Assign(id, tech),
+        2000u32,
+        scoped fn(done: Result[(), datastar.CommandError[Refused]], mut s: datastar.Signals) {
+            match done {
+                Ok(_) => datastar.set_text(mut s, "_status", "Assigned."),
+                Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
+            }
+        },
+    )
 }
 
-fn post_delete(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
-    context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+fn post_delete(
+    req: std.http.Request,
+    _scratch: Region,
+    mut _out: std.http.Responder,
+    context: runner.Ctx,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
     let id = match ticket_id(req) {
         Ok(id) => id,
         Error(problem) => return bad_field("ticket", problem),
     }
-    datastar.run(req, context, remove_key(), Remove(id), 2000u32, scoped fn(done: Result[(),
-        datastar.CommandError[Refused]], mut s: datastar.Signals) {
-        match done {
-            Ok(_) => datastar.set_text(mut s, "_status", "Deleted."),
-            Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
-        }
-    })
+    datastar.run(
+        req,
+        context,
+        remove_key(),
+        Remove(id),
+        2000u32,
+        scoped fn(done: Result[(), datastar.CommandError[Refused]], mut s: datastar.Signals) {
+            match done {
+                Ok(_) => datastar.set_text(mut s, "_status", "Deleted."),
+                Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
+            }
+        },
+    )
 }
 
-fn post_note(req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
-    context: runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+fn post_note(
+    req: std.http.Request,
+    _scratch: Region,
+    mut _out: std.http.Responder,
+    context: runner.Ctx,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
     let (id, take text) = match (ticket_id(req), form_text(req, "text")) {
         (Ok(id), Ok(take text)) => (id, take text),
         (Error(ticket), Error(text)) => {
@@ -549,18 +676,24 @@ fn post_note(req: std.http.Request, _scratch: Region, mut _out: std.http.Respond
         (Error(problem), _) => return bad_field("ticket", problem),
         (_, Error(problem)) => return bad_field("text", problem),
     }
-    datastar.run(req, context, note_key(), Note(id, text: take text), 2000u32, scoped fn(
-        done: Result[(), datastar.CommandError[Refused]], mut s: datastar.Signals) {
-        match done {
-            Ok(_) => {
-                // The draft is cleared only by the reply to the command that saved it.
-                datastar.set_text(mut s, "_note", "")
-                datastar.set_text(mut s, "_status", "Note saved.")
-            },
-            // A refused note leaves the draft where the technician typed it.
-            Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
-        }
-    })
+    datastar.run(
+        req,
+        context,
+        note_key(),
+        Note(id, text: take text),
+        2000u32,
+        scoped fn(done: Result[(), datastar.CommandError[Refused]], mut s: datastar.Signals) {
+            match done {
+                Ok(_) => {
+                    // The draft is cleared only by the reply to the command that saved it.
+                    datastar.set_text(mut s, "_note", "")
+                    datastar.set_text(mut s, "_status", "Note saved.")
+                },
+                // A refused note leaves the draft where the technician typed it.
+                Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
+            }
+        },
+    )
 }
 
 /// The bytes one board connection may hold: its image, staged Batches, the queued event and
@@ -570,8 +703,15 @@ pub const BOARD_ALLOWANCE: u64 = 1048576u64
 /// The managed routes. `allowance` is the board route's render allowance.
 pub fn routes(allowance: u64) -> List[runner.HttpHandlerRoute[()]] {
     [
-        datastar.page("/board", "board", board_key(), open_board, render, allowance,
-            runner.DEFAULT_STEPS),
+        datastar.page(
+            "/board",
+            "board",
+            board_key(),
+            open_board,
+            render,
+            allowance,
+            runner.DEFAULT_STEPS,
+        ),
         datastar.command("/create", create_key(), post_create),
         datastar.command("/assign", assign_key(), post_assign),
         datastar.command("/delete", remove_key(), post_delete),
@@ -586,15 +726,21 @@ fn asset(body: Bytes, media: Bytes) -> Result[std.http.Outcome, std.http.Handler
     Ok(Reply(take response))
 }
 
-fn get_page(_req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
-    _state: runner.HttpConnection[(), Tables, ()]) -> Result[std.http.Outcome,
-    std.http.HandlerError] {
+fn get_page(
+    _req: std.http.Request,
+    _scratch: Region,
+    mut _out: std.http.Responder,
+    _state: runner.HttpConnection[(), Tables, ()],
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     asset(string.as_bytes(assets.PAGE), b"text/html; charset=utf-8")
 }
 
-fn get_datastar(_req: std.http.Request, _scratch: Region, mut _out: std.http.Responder,
-    _state: runner.HttpConnection[(), Tables, ()]) -> Result[std.http.Outcome,
-    std.http.HandlerError] {
+fn get_datastar(
+    _req: std.http.Request,
+    _scratch: Region,
+    mut _out: std.http.Responder,
+    _state: runner.HttpConnection[(), Tables, ()],
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     Ok(Reply(datastar.module_reply(Runtime)?))
 }
 
@@ -604,37 +750,108 @@ fn mint(_seed: (), _h: Tables, _request: ()) -> Result[(), Capacity] {
 
 fn http() -> std.http.Config {
     // Each HTTP slot reserves the Place state and its connection task.
-    std.http.Config(sockets_max: 64u64, http_max: 12u64, upgrades_max: 0u64, conns_max: 64u64,
-        ip_sockets_max: 64u64, refuse_max: 8u64, refuse_ms: 1000u64, inbox_cap: 16u64,
-        head_max: 8192u64, fields_max: 64u64, pipeline_max: 8192u64, body_inline: 16384u64,
-        body_max: 4096u64, out_cap: 262144u64, handler_bytes: 2097152u64, first_head_ms: 10000u64,
-        idle_ms: 60000u64, head_ms: 10000u64, body_ms: 10000u64, handler_ms: 10000u64,
-        write_ms: 30000u64, drain_ms: 1000u64, linger_ms: 5u64, drain_max: 65536u64,
-        streams_max: 16u64, state_max: 524288u64, reads_max: 8u64, heartbeat_ms: 5000u64,
-        lease: std.stream.DEFAULT_LEASE)
+    std.http.Config(
+        sockets_max: 64u64,
+        http_max: 12u64,
+        upgrades_max: 0u64,
+        conns_max: 64u64,
+        ip_sockets_max: 64u64,
+        refuse_max: 8u64,
+        refuse_ms: 1000u64,
+        inbox_cap: 16u64,
+        head_max: 8192u64,
+        fields_max: 64u64,
+        pipeline_max: 8192u64,
+        body_inline: 16384u64,
+        body_max: 4096u64,
+        out_cap: 262144u64,
+        handler_bytes: 2097152u64,
+        first_head_ms: 10000u64,
+        idle_ms: 60000u64,
+        head_ms: 10000u64,
+        body_ms: 10000u64,
+        handler_ms: 10000u64,
+        write_ms: 30000u64,
+        drain_ms: 1000u64,
+        linger_ms: 5u64,
+        drain_max: 65536u64,
+        streams_max: 16u64,
+        state_max: 524288u64,
+        reads_max: 8u64,
+        heartbeat_ms: 5000u64,
+        lease: std.stream.DEFAULT_LEASE,
+    )
 }
 
 /// The whole board as one Runner Place serving its app HTTP on `listen`, kept in memory.
-pub fn config(n: Net, c: Clock, r: Random, tasks: Tasks, listen: Addr, err: Stderr,
-    telemetry: Telemetry, allowance: u64) -> runner.PlaceConfig[(), Tables, (), ()] {
+pub fn config(
+    n: Net,
+    c: Clock,
+    r: Random,
+    tasks: Tasks,
+    listen: Addr,
+    err: Stderr,
+    telemetry: Telemetry,
+    allowance: u64,
+) -> runner.PlaceConfig[(), Tables, (), ()] {
     let mut raw: std.router.Builder[runner.HttpConnection[(), Tables, ()]] = std.router.builder()
     result.unwrap(std.router.add(mut raw, "GET", "/", std.router.raw(get_page)))
     result.unwrap(std.router.add(mut raw, "GET", "/datastar.js", std.router.raw(get_datastar)))
-    let app = runner.PlaceHttp(raw: take raw, app: runner.no_http_app(), managed: routes(allowance),
-        http: http(), err, relay: runner.RelayConfig(http_max: 16u64, sends_max: 16u64,
-        positions_max: 16u64, arg_max: 4096u64), server_bytes: Some(144u64 * MIB),
-        state_bytes: Some(4194304u64), request_bytes: Some(65536u64), subscription_read_bytes: None,
-        frame_bytes: Some(262144u64), stream_queue: Some(4u64))
-    let minting = runner.Mint(seed: (), mint: mint, mint_bytes: 8192u64,
-        mint_steps: runner.DEFAULT_STEPS)
-    runner.PlaceConfig(startup: None, backing: runner.memory_backing(),
-        sizes: store.default_settings(), selection: Reopen, place: code.describe(place),
-        n_place: 4194304u64, schema: code.describe(schema),
+    let app = runner.PlaceHttp(
+        raw: take raw,
+        app: runner.no_http_app(),
+        managed: routes(allowance),
+        services: runner.no_services(),
+        http: http(),
+        err,
+        relay: runner.RelayConfig(
+            http_max: 16u64,
+            sends_max: 16u64,
+            positions_max: 16u64,
+            arg_max: 4096u64,
+        ),
+        server_bytes: Some(144u64 * MIB),
+        state_bytes: Some(4194304u64),
+        request_bytes: Some(65536u64),
+        subscription_read_bytes: None,
+        frame_bytes: Some(262144u64),
+        stream_queue: Some(4u64),
+    )
+    let minting = runner.Mint(
+        seed: (),
+        mint: mint,
+        mint_bytes: 8192u64,
+        mint_steps: runner.DEFAULT_STEPS,
+    )
+    runner.PlaceConfig(
+        startup: None,
+        backing: runner.memory_backing(),
+        sizes: store.default_settings(),
+        selection: Reopen,
+        place: code.describe(place),
+        n_place: 4194304u64,
+        schema: code.describe(schema),
         session: runner.wire_defaults(262144u64, std.http_origin.native_origin()),
-        max_sessions: 4u64, proxies: list.new(), publisher_bytes: Some(24u64 * MIB),
-        listen: Network(listen), net: n, tasks, clock: c, random: r, telemetry,
+        max_sessions: 4u64,
+        proxies: list.new(),
+        publisher_bytes: Some(24u64 * MIB),
+        listen: Network(listen),
+        net: n,
+        tasks,
+        clock: c,
+        random: r,
+        telemetry,
         stop: runner.Stop(lag_ms: 1u64, grace_ms: 2000u64),
-        wire: Some(runner.wire(code.describe(bind), 8192u64, runner.DEFAULT_STEPS)), grants: Some(
-        runner.Grants(attempt: None, call: None, claim: None, bind: Some(take minting))),
-        triggers: None, idle: None, http: Some(take app), members: None)
+        wire: Some(runner.wire(code.describe(bind), 8192u64, runner.DEFAULT_STEPS)),
+        grants: Some(runner.Grants(
+            attempt: None,
+            call: None,
+            claim: None,
+            bind: Some(take minting),
+        )),
+        triggers: None,
+        idle: None,
+        http: Some(take app),
+        members: None,
+    )
 }

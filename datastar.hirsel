@@ -54,9 +54,13 @@ fn value_id(id: String) -> String {
 fn push_row_id(mut out: Bytes, id: String, slot: u64, key: Bytes) {
     push_list_id(mut out, id, slot)
     list.push(mut out, b'-')
-    std.hex.append_from(mut out, list.len(key), scoped fn(i: u64) -> u8 {
-        key[i]
-    })
+    std.hex.append_from(
+        mut out,
+        list.len(key),
+        scoped fn(i: u64) -> u8 {
+            key[i]
+        },
+    )
 }
 
 fn refusal(why: html.Error) -> String {
@@ -71,27 +75,41 @@ fn refusal(why: html.Error) -> String {
 /// Writes the part's element: a `div` with the id the package derives from the part,
 /// followed by the attributes `attrs` writes, holding what `children` writes. Fails when
 /// called twice for one part or when html refuses a call inside.
-pub fn div(mut el: Element, attrs: scoped fn(mut html.Attrs), children: scoped fn(
-    mut html.Writer)) {
+pub fn div(
+    mut el: Element,
+    attrs: scoped fn(mut html.Attrs),
+    children: scoped fn(mut html.Writer),
+) {
     if el.drawn {
         fail("datastar: a part draws one element")
     }
     el.drawn = true
     let mut out = replace(mut el.out, list.new())
-    let drawn = html.render(mut out, scoped fn(mut h: html.Writer) {
-        html.div(mut h, scoped fn(mut a: html.Attrs) {
-            html.set_id(mut a, el.id)
-            attrs(mut a)
-        }, children)
-    })
+    let drawn = html.render(
+        mut out,
+        scoped fn(mut h: html.Writer) {
+            html.div(
+                mut h,
+                scoped fn(mut a: html.Attrs) {
+                    html.set_id(mut a, el.id)
+                    attrs(mut a)
+                },
+                children,
+            )
+        },
+    )
     el.out = take out
     if let Error(why) = drawn {
         fail(refusal(why))
     }
 }
 
-fn draw_part(mut out: Bytes, take element_id: String, part: Part, draw: scoped fn(Part,
-    mut Element)) {
+fn draw_part(
+    mut out: Bytes,
+    take element_id: String,
+    part: Part,
+    draw: scoped fn(Part, mut Element),
+) {
     let Some(take id) = html.id(take element_id) else {
         fail("datastar: a derived element id is not an HTML id")
     }
@@ -170,8 +188,12 @@ fn push_selector(mut out: Bytes, mode: String, target: Bytes) {
     list.push(mut out, b'\n')
 }
 
-fn complete(id: String, slots: u64, batch: runner.HttpRenderBatch, draw: scoped fn(Part,
-    mut Element)) -> runner.HttpRendered {
+fn complete(
+    id: String,
+    slots: u64,
+    batch: runner.HttpRenderBatch,
+    draw: scoped fn(Part, mut Element),
+) -> runner.HttpRendered {
     let Some(query_value) = batch.value else {
         fail("datastar: a complete Batch must carry its value")
     }
@@ -180,23 +202,30 @@ fn complete(id: String, slots: u64, batch: runner.HttpRenderBatch, draw: scoped 
     // `drawn` of the image's i-th entry.
     let mut drawn: Bytes = list.new()
     let mut spans: List[(u64, u64)] = list.new()
-    runner.ctx.rows(batch, scoped fn(row: runner.HttpRenderRow) {
-        let Some(value) = row.value else {
-            return
-        }
-        if row.slot >= slots {
-            fail("datastar: a row names a slot the region does not declare")
-        }
-        let place = locate(image, row.slot, row.key)
-        if place.found {
-            fail("datastar: a complete Batch repeats a row key")
-        }
-        insert_entry(mut image, place.at, row.slot, row.key)
-        let start = list.len(drawn)
-        draw_part(mut drawn, row_id(id, row.slot, row.key), Row(slot: row.slot, key: row.key,
-            value), draw)
-        list.insert(mut spans, place.index, (start, list.len(drawn)))
-    })
+    runner.ctx.rows(
+        batch,
+        scoped fn(row: runner.HttpRenderRow) {
+            let Some(value) = row.value else {
+                return
+            }
+            if row.slot >= slots {
+                fail("datastar: a row names a slot the region does not declare")
+            }
+            let place = locate(image, row.slot, row.key)
+            if place.found {
+                fail("datastar: a complete Batch repeats a row key")
+            }
+            insert_entry(mut image, place.at, row.slot, row.key)
+            let start = list.len(drawn)
+            draw_part(
+                mut drawn,
+                row_id(id, row.slot, row.key),
+                Row(slot: row.slot, key: row.key, value),
+                draw,
+            )
+            list.insert(mut spans, place.index, (start, list.len(drawn)))
+        },
+    )
     let mut event: Bytes = list.new()
     list.append(mut event, string.as_bytes(PATCH))
     list.append(mut event, string.as_bytes(ELEMENTS))
@@ -227,8 +256,13 @@ fn entry_slot(image: Bytes, at: u64) -> u64 {
     int.widen(here)
 }
 
-fn delta(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes, draw: scoped fn(
-    Part, mut Element)) -> runner.HttpRendered {
+fn delta(
+    id: String,
+    slots: u64,
+    batch: runner.HttpRenderBatch,
+    previous: Bytes,
+    draw: scoped fn(Part, mut Element),
+) -> runner.HttpRendered {
     let mut image: Bytes = list.with_capacity(list.len(previous) + list.len(batch.rows))
     list.append(mut image, previous)
     let mut event: Bytes = list.new()
@@ -238,41 +272,44 @@ fn delta(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes,
         draw_part(mut event, value_id(id), Value(value), draw)
         list.append(mut event, b"\n\n")
     }
-    runner.ctx.rows(batch, scoped fn(row: runner.HttpRenderRow) {
-        if row.slot >= slots {
-            fail("datastar: a row names a slot the region does not declare")
-        }
-        let place = locate(image, row.slot, row.key)
-        let element_id = row_id(id, row.slot, row.key)
-        let Some(value) = row.value else {
+    runner.ctx.rows(
+        batch,
+        scoped fn(row: runner.HttpRenderRow) {
+            if row.slot >= slots {
+                fail("datastar: a row names a slot the region does not declare")
+            }
+            let place = locate(image, row.slot, row.key)
+            let element_id = row_id(id, row.slot, row.key)
+            let Some(value) = row.value else {
+                if place.found {
+                    remove_entry(mut image, place.at, place.end)
+                    push_selector(mut event, "remove", string.as_bytes(element_id))
+                    list.push(mut event, b'\n')
+                }
+                return
+            }
             if place.found {
-                remove_entry(mut image, place.at, place.end)
-                push_selector(mut event, "remove", string.as_bytes(element_id))
-                list.push(mut event, b'\n')
+                list.append(mut event, string.as_bytes(PATCH))
+            } else {
+                match place.after {
+                    Some((start, end)) => {
+                        let mut target: Bytes = list.new()
+                        push_row_id(mut target, id, row.slot, list.slice(image, start, end))
+                        push_selector(mut event, "after", target)
+                    },
+                    None => {
+                        let mut target: Bytes = list.new()
+                        push_list_id(mut target, id, row.slot)
+                        push_selector(mut event, "prepend", target)
+                    },
+                }
+                insert_entry(mut image, place.at, row.slot, row.key)
             }
-            return
-        }
-        if place.found {
-            list.append(mut event, string.as_bytes(PATCH))
-        } else {
-            match place.after {
-                Some((start, end)) => {
-                    let mut target: Bytes = list.new()
-                    push_row_id(mut target, id, row.slot, list.slice(image, start, end))
-                    push_selector(mut event, "after", target)
-                },
-                None => {
-                    let mut target: Bytes = list.new()
-                    push_list_id(mut target, id, row.slot)
-                    push_selector(mut event, "prepend", target)
-                },
-            }
-            insert_entry(mut image, place.at, row.slot, row.key)
-        }
-        list.append(mut event, string.as_bytes(ELEMENTS))
-        draw_part(mut event, take element_id, Row(slot: row.slot, key: row.key, value), draw)
-        list.append(mut event, b"\n\n")
-    })
+            list.append(mut event, string.as_bytes(ELEMENTS))
+            draw_part(mut event, take element_id, Row(slot: row.slot, key: row.key, value), draw)
+            list.append(mut event, b"\n\n")
+        },
+    )
     if list.len(event) == 0 {
         // Runner refuses an empty event. A Batch that changes nothing drawn is a comment.
         list.append(mut event, b":\n\n")
@@ -292,8 +329,13 @@ fn delta(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes,
 /// one `data:` line.
 ///
 /// Call it from the function installed as `runner.HttpRenderer.render`.
-pub fn render(id: String, slots: u64, batch: runner.HttpRenderBatch, previous: Bytes,
-    draw: scoped fn(Part, mut Element)) -> runner.HttpRendered {
+pub fn render(
+    id: String,
+    slots: u64,
+    batch: runner.HttpRenderBatch,
+    previous: Bytes,
+    draw: scoped fn(Part, mut Element),
+) -> runner.HttpRendered {
     checked_region(id)
     if slots > 65535 {
         fail("datastar: a region has at most 65535 slots")
@@ -323,57 +365,105 @@ pub fn withdrawal(id: String) -> Bytes {
     let marker = option.unwrap(html.name("withdrawn"))
     let mut data: Bytes = list.new()
     list.append(mut data, b"elements ")
-    result.unwrap(html.render(mut data, scoped fn(mut h: html.Writer) {
-        html.div(mut h, scoped fn(mut a: html.Attrs) {
-            html.set_id(mut a, element_id)
-            html.data(mut a, marker, "")
-        }, html.empty)
-    }))
+    result.unwrap(html.render(
+        mut data,
+        scoped fn(mut h: html.Writer) {
+            html.div(
+                mut h,
+                scoped fn(mut a: html.Attrs) {
+                    html.set_id(mut a, element_id)
+                    html.data(mut a, marker, "")
+                },
+                html.empty,
+            )
+        },
+    ))
     single_event("datastar-patch-elements", data)
 }
 
 /// Builds the renderer for a managed route. `allowance` bounds the bytes one connection may
 /// hold for its image, staged Batches, queued event and one render. `steps` bounds a render.
-pub fn renderer(id: String, render_batch: fn(runner.HttpRenderBatch, Bytes) -> runner.HttpRendered,
-    allowance: u64, steps: u64) -> runner.HttpRenderer {
+pub fn renderer(
+    id: String,
+    render_batch: fn(runner.HttpRenderBatch, Bytes) -> runner.HttpRendered,
+    allowance: u64,
+    steps: u64,
+) -> runner.HttpRenderer {
     runner.HttpRenderer(allowance, steps, render: render_batch, withdraw: arc.new(withdrawal(id)))
 }
 
 /// Builds a managed GET route for a live Datastar region.
-pub fn page[A: send](path: String, id: String, take key: Bytes, open: fn(std.http.Request, Region,
-    mut std.http.Responder, runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits,
-    render_batch: fn(runner.HttpRenderBatch, Bytes) -> runner.HttpRendered, allowance: u64,
-    steps: u64) -> runner.HttpHandlerRoute[A] {
+pub fn page[A: send](
+    path: String,
+    id: String,
+    take key: Bytes,
+    open: fn(
+        std.http.Request,
+        Region,
+        mut std.http.Responder,
+        runner.Ctx,
+    ) -> Result[std.http.Outcome, std.http.HandlerError] waits,
+    render_batch: fn(runner.HttpRenderBatch, Bytes) -> runner.HttpRendered,
+    allowance: u64,
+    steps: u64,
+) -> runner.HttpHandlerRoute[A] {
     let mut subscriptions: List[Bytes] = list.new()
     list.push(mut subscriptions, take key)
-    runner.HttpHandlerRoute(method: "GET", path: string.from(path), handler: Scoped(open),
-        calls: list.new(), reads: list.new(), subscriptions: take subscriptions,
-        renderer: Some(renderer(id, render_batch, allowance, steps)), stream_bytes: None,
-        arg_max: 4096u64, body_max: Some(0u64), steps: None)
+    runner.HttpHandlerRoute(
+        method: "GET",
+        path: string.from(path),
+        handler: Scoped(open),
+        calls: list.new(),
+        reads: list.new(),
+        subscriptions: take subscriptions,
+        renderer: Some(renderer(id, render_batch, allowance, steps)),
+        stream_bytes: None,
+        arg_max: 4096u64,
+        body_max: Some(0u64),
+        steps: None,
+    )
 }
 
 /// Builds a managed POST route for a Datastar command.
-pub fn command[A: send](path: String, take key: Bytes, handler: fn(std.http.Request, Region,
-    mut std.http.Responder, runner.Ctx) -> Result[std.http.Outcome, std.http.HandlerError] waits) ->
-    runner.HttpHandlerRoute[A] {
+pub fn command[A: send](
+    path: String,
+    take key: Bytes,
+    handler: fn(
+        std.http.Request,
+        Region,
+        mut std.http.Responder,
+        runner.Ctx,
+    ) -> Result[std.http.Outcome, std.http.HandlerError] waits,
+) -> runner.HttpHandlerRoute[A] {
     let mut calls: List[Bytes] = list.new()
     list.push(mut calls, take key)
-    runner.HttpHandlerRoute(method: "POST", path: string.from(path), handler: Scoped(handler),
-        calls: take calls, reads: list.new(), subscriptions: list.new(), renderer: None,
-        stream_bytes: None, arg_max: 4096u64, body_max: Some(4096u64), steps: None)
+    runner.HttpHandlerRoute(
+        method: "POST",
+        path: string.from(path),
+        handler: Scoped(handler),
+        calls: take calls,
+        reads: list.new(),
+        subscriptions: list.new(),
+        renderer: None,
+        stream_bytes: None,
+        arg_max: 4096u64,
+        body_max: Some(4096u64),
+        steps: None,
+    )
 }
 
 /// Why a Datastar command did not produce a typed reply.
-pub type CommandError[E] =
-    MissingKey
-    | BadKey
-    | TooLarge
-    | NotRun(runner.Outcome)
-    | BadReply
-    | Refused(E)
+pub type CommandError[
+    E,
+] = MissingKey | BadKey | TooLarge | NotRun(runner.Outcome) | BadReply | Refused(E)
 
-fn run_call[A: codec, R: codec, E: codec](req: std.http.Request, context: runner.Ctx,
-    take key: Bytes, want: A, deadline_ms: u32) -> Result[R, CommandError[E]] waits {
+fn run_call[A: codec, R: codec, E: codec](
+    req: std.http.Request,
+    context: runner.Ctx,
+    take key: Bytes,
+    want: A,
+    deadline_ms: u32,
+) -> Result[R, CommandError[E]] waits {
     let Some(raw) = std.http.field(req, b"idempotency-key") else {
         return Error(MissingKey)
     }
@@ -385,8 +475,10 @@ fn run_call[A: codec, R: codec, E: codec](req: std.http.Request, context: runner
     if let Error(_) = std.codec.encode(sent, mut arg, want) {
         return Error(TooLarge)
     }
-    let outcome = runner.ctx.call(context,
-        runner.CallWant(key: take key, stream, p, arg: take arg, deadline_ms))
+    let outcome = runner.ctx.call(
+        context,
+        runner.CallWant(key: take key, stream, p, arg: take arg, deadline_ms),
+    )
     let reply = match take outcome {
         Returned(take reply) => take reply,
         other => return Error(NotRun(take other)),
@@ -401,9 +493,14 @@ fn run_call[A: codec, R: codec, E: codec](req: std.http.Request, context: runner
 
 /// Runs a recovered command under the request's `Idempotency-Key`, decodes its typed
 /// `Result[R, E]`, and replies with one `datastar-patch-signals` event.
-pub fn run[A: codec, R: codec, E: codec](req: std.http.Request, context: runner.Ctx,
-    take key: Bytes, want: A, deadline_ms: u32, reply: scoped fn(Result[R, CommandError[E]],
-    mut Signals)) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+pub fn run[A: codec, R: codec, E: codec](
+    req: std.http.Request,
+    context: runner.Ctx,
+    take key: Bytes,
+    want: A,
+    deadline_ms: u32,
+    reply: scoped fn(Result[R, CommandError[E]], mut Signals),
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
     let outcome: Result[R, CommandError[E]] = run_call(req, context, take key, want, deadline_ms)
     let mut s = signals()
     reply(outcome, mut s)
@@ -422,8 +519,13 @@ pub fn signals() -> Signals {
 fn push_json_string(mut out: Bytes, s: String) {
     list.push(mut out, b'"')
     for c in string.as_bytes(s) {
-        if c < 32u8 || c == b'"' || c == b'\\' || c == b'<' || c == b'>' || c == b'&' || c ==
-            127u8 {
+        if c < 32u8
+            || c == b'"'
+            || c == b'\\'
+            || c == b'<'
+            || c == b'>'
+            || c == b'&'
+            || c == 127u8 {
             list.append(mut out, b"\\u00")
             let (high, low) = std.hex.encode_byte(c, false)
             list.push(mut out, high)
@@ -485,8 +587,12 @@ pub fn unset(mut s: Signals, name: String) {
 }
 
 /// Encode arrays, records and other typed signal values using the caller's JSON format.
-pub fn set_json[T](mut s: Signals, name: String, format: std.json.Format[T], value: T) -> Result[(),
-    std.json.TypedWriteError] {
+pub fn set_json[T](
+    mut s: Signals,
+    name: String,
+    format: std.json.Format[T],
+    value: T,
+) -> Result[(), std.json.TypedWriteError] {
     let mut encoded = string.new()
     let mut scratch: Bytes = list.new()
     std.json.push_typed(mut encoded, format, value, mut scratch)?
@@ -512,8 +618,10 @@ pub fn patch_signals(take s: Signals, only_if_missing: bool) -> Bytes {
     single_event("datastar-patch-signals", data)
 }
 
-fn event_reply(status: u16, take event: Bytes) -> Result[std.http.Response,
-    std.http.ResponseError] {
+fn event_reply(
+    status: u16,
+    take event: Bytes,
+) -> Result[std.http.Response, std.http.ResponseError] {
     let mut response = std.http.response(status, take event, false)?
     std.http.header(mut response, b"Content-Type", b"text/event-stream")?
     std.http.header(mut response, b"Cache-Control", b"no-store")?

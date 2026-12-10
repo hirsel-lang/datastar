@@ -13,12 +13,13 @@ graph=$(awk '
         print package, $0
     }
 ' "$example/hirsel.lock" | sort)
-wanted='hirsel.ai/aws_sigv4@1 source: Via("hirsel.ai/s3@1")
+wanted='claim_rule@1 kind: Toolchain
+hirsel.ai/aws_sigv4@1 source: Via("hirsel.ai/s3@1")
 hirsel.ai/bitpack@1 source: Via("hirsel.ai/h3@1")
 hirsel.ai/datastar@3 source: Archive("datastar.hpkg")
 hirsel.ai/h2@4 source: Via("runner@1")
 hirsel.ai/h3@1 source: Via("runner@1")
-hirsel.ai/html@2 source: Git(url: "https://github.com/hirsel-lang/html", rev: "3e724057229a590cc916a1eda6356bcbce398c35")
+hirsel.ai/html@2 source: Git(url: "https://github.com/hirsel-lang/html", rev: "37e2cf726072631d92f876929cf91c77dd2e081a")
 hirsel.ai/quic@1 source: Via("hirsel.ai/h3@1")
 hirsel.ai/s3@1 source: Via("runner@1")
 local/dispatch@1 dir: "."

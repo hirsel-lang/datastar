@@ -1,5 +1,9 @@
-fn route(req: std.http.Request, _scratch: Region, mut _body: std.http.Responder, _state: ()) ->
-    Result[std.http.Outcome, std.http.HandlerError] {
+fn route(
+    req: std.http.Request,
+    _scratch: Region,
+    mut _body: std.http.Responder,
+    _state: (),
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let path = std.http.path(req)
     if path == b"/datastar-rocket.js" {
         return Ok(Reply(datastar.module_reply(Runtime)?))
@@ -17,49 +21,92 @@ fn route(req: std.http.Request, _scratch: Region, mut _body: std.http.Responder,
     }
     let panel = fixture.panel()
     if path == b"/patch" {
-        let reply = result.unwrap(datastar.elements_reply(200u16, datastar.patch_options(), fn(
-            mut h) {
-            fixture.panel_region(mut h, panel, true)
-        }))
+        let reply = result
+            .unwrap(datastar.elements_reply(
+            200u16,
+            datastar.patch_options(),
+            fn(mut h) {
+                fixture.panel_region(mut h, panel, true)
+            },
+        ))
         return Ok(Reply(take reply))
     }
     let mut page: Bytes = list.new()
-    result.unwrap(html.document(mut page, option.unwrap(html.name("en")), "Rocket", fn(mut h) {
-        datastar.mount(mut h, option.unwrap(html.asset(b"/register.js")))
-    }, fn(mut h) {
-        datastar.declare(mut h, panel, fixture.content)
-        let none: List[datastar.Field[()]] = list.new()
-        let shadow = datastar.component(option.unwrap(html.custom_tag("sample-shadow")), Open,
-            Neither, take none)
-        datastar.declare(mut h, shadow, fixture.content)
-        datastar.instance(mut h, shadow, (), html.plain, html.empty)
-        fixture.panel_region(mut h, panel, false)
-        html.button(mut h, fn(mut a) {
-            fixture.id(mut a, "patch")
-            datastar.on(mut a, option.unwrap(html.name("click")), fn(mut e) {
-                html.js(mut e, b"@get('/patch')")
-            })
-        }, html.empty)
-        html.button(mut h, fn(mut a) {
-            fixture.id(mut a, "signal")
-            datastar.on(mut a, option.unwrap(html.name("click")), fn(mut e) {
-                html.js(mut e, b"@get('/signal')")
-            })
-        }, html.empty)
-        html.span(mut h, fn(mut a) {
-            fixture.id(mut a, "global")
-            datastar.ds(mut a, Text, fn(mut e) {
-                html.js(mut e, b"$message")
-            })
-        }, html.empty)
-    }))
+    result.unwrap(html.document(
+        mut page,
+        option.unwrap(html.name("en")),
+        "Rocket",
+        fn(mut h) {
+            datastar.mount(mut h, option.unwrap(html.asset(b"/register.js")))
+        },
+        fn(mut h) {
+            datastar.declare(mut h, panel, fixture.content)
+            let none: List[datastar.Field[()]] = list.new()
+            let shadow = datastar.component(
+                option.unwrap(html.custom_tag("sample-shadow")),
+                Open,
+                Neither,
+                take none,
+            )
+            datastar.declare(mut h, shadow, fixture.content)
+            datastar.instance(mut h, shadow, (), html.plain, html.empty)
+            fixture.panel_region(mut h, panel, false)
+            html.button(
+                mut h,
+                fn(mut a) {
+                    fixture.id(mut a, "patch")
+                    datastar.on(
+                        mut a,
+                        option.unwrap(html.name("click")),
+                        fn(mut e) {
+                            html.js(mut e, b"@get('/patch')")
+                        },
+                    )
+                },
+                html.empty,
+            )
+            html.button(
+                mut h,
+                fn(mut a) {
+                    fixture.id(mut a, "signal")
+                    datastar.on(
+                        mut a,
+                        option.unwrap(html.name("click")),
+                        fn(mut e) {
+                            html.js(mut e, b"@get('/signal')")
+                        },
+                    )
+                },
+                html.empty,
+            )
+            html.span(
+                mut h,
+                fn(mut a) {
+                    fixture.id(mut a, "global")
+                    datastar.ds(
+                        mut a,
+                        Text,
+                        fn(mut e) {
+                            html.js(mut e, b"$message")
+                        },
+                    )
+                },
+                html.empty,
+            )
+        },
+    ))
     let mut response = std.http.response(200u16, take page, false)?
     std.http.header(mut response, b"Content-Type", b"text/html; charset=utf-8")?
     Ok(Reply(take response))
 }
 
-pub fn main(n: Net, clock: Clock, tasks: Tasks, err: Stderr, output: Stdout) -> Result[(),
-    Exit] waits {
+pub fn main(
+    n: Net,
+    clock: Clock,
+    tasks: Tasks,
+    err: Stderr,
+    output: Stdout,
+) -> Result[(), Exit] waits {
     let (take listener, addr) = result.unwrap(host.listen(n, std.net.localhost(0u16), 8u16))
     let mut base = string.from("http://127.0.0.1:")
     string.push_u64(mut base, int.widen(addr.port))
@@ -77,7 +124,15 @@ pub fn main(n: Net, clock: Clock, tasks: Tasks, err: Stderr, output: Stdout) -> 
     cfg.http_max = 8
     cfg.conns_max = 8
     cfg.ip_sockets_max = 8
-    std.http.serve(Listeners(take listeners, None), clock, tasks, err, take cfg,
-        result.unwrap(std.router.build(take router)), ()) ?=> |_| Exit(status: 1u8)
+    std.http.serve(
+        Listeners(take listeners, None),
+        clock,
+        tasks,
+        err,
+        take cfg,
+        result.unwrap(std.router.build(take router)),
+        (),
+    )
+        ?=> |_| Exit(status: 1u8)
     Ok(())
 }

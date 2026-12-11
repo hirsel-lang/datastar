@@ -477,7 +477,7 @@ fn run_call[A: codec, R: codec, E: codec](
     }
     let outcome = runner.ctx.call(
         context,
-        runner.CallWant(key: take key, stream, p, arg: take arg, deadline_ms),
+        runner.call_want(take key, stream, p, take arg, deadline_ms),
     )
     let reply = match take outcome {
         Returned(take reply) => take reply,

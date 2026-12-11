@@ -108,9 +108,7 @@ pub fn main(
     output: Stdout,
 ) -> Result[(), Exit] waits {
     let (take listener, addr) = result.unwrap(host.listen(n, std.net.localhost(0u16), 8u16))
-    let mut base = string.from("http://127.0.0.1:")
-    string.push_u64(mut base, int.widen(addr.port))
-    string.push(mut base, "\n")
+    let base = "http://127.0.0.1:\(addr.port)\n"
     result.unwrap(stdout.write(output, take base))
     let mut router: std.router.Builder[()] = std.router.builder()
     for path in ["/", "/patch", "/signal", "/favicon.ico", "/register.js", "/datastar-rocket.js"] {

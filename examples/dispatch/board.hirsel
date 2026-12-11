@@ -37,9 +37,7 @@ pub const TECHS: u8 = 2u8
 const LAST_ID: u64 = 9999999999u64
 
 fn assigned_key(tech: u8, id: u64) -> String {
-    let mut key = string.new()
-    string.push_u64(mut key, int.widen(tech))
-    string.push(mut key, "/")
+    let mut key = "\(tech)/"
     string.push_uint(mut key, id, 10u32, 10u64, '0')
     take key
 }
@@ -62,9 +60,7 @@ fn role_name(tech: u8) -> String {
     if tech == 0u8 {
         return "dispatcher"
     }
-    let mut name = string.from("tech-")
-    string.push_u64(mut name, int.widen(tech))
-    take name
+    "tech-\(tech)"
 }
 
 /// Demo credentials: `<name>` or `<name>.<expiry in wall-clock ms>`. A real deployment
@@ -591,9 +587,7 @@ fn post_create(
                 Ok(id) => {
                     // Only the browser that sent the command has its title box cleared.
                     datastar.set_text(mut s, "_title", "")
-                    let mut text = string.from("Created ticket #")
-                    string.push_u64(mut text, id)
-                    datastar.set_text(mut s, "_status", text)
+                    datastar.set_text(mut s, "_status", "Created ticket #\(id)")
                 },
                 Error(why) => datastar.set_text(mut s, "_status", command_error(why)),
             }

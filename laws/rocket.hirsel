@@ -114,8 +114,8 @@ fn patch_options_frame_each_field() -> Result[(), ()] {
 @test
 fn upstream_bundle_digest() -> Result[(), ()] {
     let digest = std.sha256.hash(bytebuf.as_bytes(datastar.ROCKET_JS))
-    let mut text = string.new()
-    std.hex.encode(mut text, bytebuf.view_inline(digest, 0, 32))
+    let raw = bytebuf.view_inline(digest, 0, 32)
+    let text = "\(raw:x)"
     assert(text == "9a79a02152dcb1fed31a8bb5352bc807fdf29f7ceb2e2c02732c9f9730ea5f93")
     Ok(())
 }

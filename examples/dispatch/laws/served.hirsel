@@ -8,17 +8,9 @@ fn net_error(problem: NetError) -> String {
         Reset => string.from("Reset"),
         TimedOut => string.from("TimedOut"),
         Aborted => string.from("Aborted"),
-        Other(code) => {
-            let mut detail = string.from("OS error ")
-            string.push_u64(mut detail, int.widen(code))
-            take detail
-        },
+        Other(code) => "OS error \(code)",
         Tls(_) => string.from("Tls"),
-        BoundNotListening(code) => {
-            let mut detail = string.from("BoundNotListening, OS error ")
-            string.push_u64(mut detail, int.widen(code))
-            take detail
-        },
+        BoundNotListening(code) => "BoundNotListening, OS error \(code)",
         Oversize(..) => string.from("Oversize"),
         Exhausted => string.from("Exhausted"),
     }
@@ -165,11 +157,7 @@ fn command(
     p: u64,
     done: Bytes,
 ) -> Result[(), String] waits {
-    let mut key = string.from("\"")
-    string.push(mut key, stream)
-    string.push(mut key, ".")
-    string.push_u64(mut key, p)
-    string.push(mut key, "\"")
+    let key = "\"\(stream).\(p)\""
     let mut headers: List[std.http_client.Header] = list.new()
     list.push(mut headers, header("Authorization", b"Bearer dispatcher"))
     list.push(mut headers, header("Idempotency-Key", string.as_bytes(key)))
@@ -207,9 +195,7 @@ fn stream_id(c: Clock) -> String {
         list.push(mut raw, byte)
     }
     list.append(mut raw, b"\x00\x00\x00\x00\x00\x00\x00\x01")
-    let mut id = string.new()
-    std.hex.encode(mut id, raw)
-    take id
+    "\(raw:x)"
 }
 
 @test

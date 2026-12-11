@@ -23,7 +23,7 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/datastar@3", LockRow(
             kind: Member(
-                version: "3.0.4",
+                version: "3.0.5",
                 dir: ".",
             ),
             edges: ["hirsel.ai/html@2", "runner@1", "std@1"],

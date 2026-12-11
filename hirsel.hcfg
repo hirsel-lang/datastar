@@ -1,7 +1,8 @@
 pkg_v1.Package(
     name: "hirsel.ai/datastar",
-    version: "3.0.4",
+    version: "3.0.5",
     min_hirsel: "0.5.1",
+    topics: Some(["datastar", "sse", "html", "web", "hypermedia"]),
     charge: ChargeV1,
     sources: [
         ("datastar.hirsel", "datastar"),

@@ -15,17 +15,9 @@ pub type Tables: shareable + send {
 }
 
 pub fn schema(mut d: store.Declare) -> Result[Tables, store.Error] {
-    let by_id: std.codec.Codec[Ticket] = std.codec.of()
-    let by_tech: std.codec.Codec[Ticket] = std.codec.of()
-    let ticket_rows = store.declare_table(mut d, "tickets", std.codec.key_u64(), take by_id)?
-    let assigned_rows = store.declare_table(
-        mut d,
-        "assigned",
-        std.codec.key_string(),
-        take by_tech,
-    )?
-    let count: std.codec.Codec[u64] = std.codec.of()
-    let counter_rows = store.declare_table(mut d, "counter", std.codec.key_u8(), take count)?
+    let ticket_rows: store.TableDecl[u64, Ticket] = store.declare_table(mut d, "tickets")?
+    let assigned_rows: store.TableDecl[String, Ticket] = store.declare_table(mut d, "assigned")?
+    let counter_rows: store.TableDecl[u8, u64] = store.declare_table(mut d, "counter")?
     let tickets = store.finish(mut d, take ticket_rows)?
     let assigned = store.finish(mut d, take assigned_rows)?
     let counter = store.finish(mut d, take counter_rows)?
@@ -791,10 +783,15 @@ pub fn config(
     let mut raw: std.router.Builder[runner.HttpConnection[(), Tables, ()]] = std.router.builder()
     result.unwrap(std.router.add(mut raw, "GET", "/", std.router.raw(get_page)))
     result.unwrap(std.router.add(mut raw, "GET", "/datastar.js", std.router.raw(get_datastar)))
-    let app = runner.PlaceHttp(
+    let app: runner.PlaceHttp[
+        (),
+        Tables,
+        (),
+    ] = runner.PlaceHttp(
         raw: take raw,
         app: runner.no_http_app(),
         managed: routes(allowance),
+        fallback: None,
         services: runner.no_services(),
         http: http(),
         err,

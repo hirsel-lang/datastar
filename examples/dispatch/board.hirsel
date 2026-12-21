@@ -61,10 +61,12 @@ pub fn bind(
     _seed: (),
     credential: Bytes,
 ) -> Result[runner.BindAnswer[runner.BoundCaller], runner.BindRefusal] {
-    let mut raw = list.slice(credential, 0, list.len(credential))
-    if list.len(raw) > 7 && list.slice(raw, 0, 7) == b"Bearer " {
-        raw = list.slice(credential, 7, list.len(credential))
+    let start = if list.len(credential) > 7 && list.slice(credential, 0, 7) == b"Bearer " {
+        7u64
+    } else {
+        0u64
     }
+    let raw = list.slice(credential, start, list.len(credential))
     let mut name_end = list.len(raw)
     let mut expires: Option[u64] = None
     for i in 0u64 .. list.len(raw) {
@@ -83,6 +85,7 @@ pub fn bind(
     Ok(Named(runner.BoundCaller(
         caller: store.Caller(issuer: 2u8, subject: std.http.copy_bytes(name)),
         expires_at_ms: expires,
+        origin: None,
     )))
 }
 
@@ -815,7 +818,6 @@ pub fn config(
         mint_steps: runner.DEFAULT_STEPS,
     )
     runner.PlaceConfig(
-        startup: None,
         backing: runner.memory_backing(),
         sizes: store.default_settings(),
         selection: Reopen,

@@ -1,0 +1,85 @@
+// Run from the repository root after changing a file under web/ or examples/dispatch/web/.
+pub fn main(root: Dir) -> Result[(), Exit] waits {
+    write(
+        root,
+        "assets.hirsel",
+        modules(read(root, "web/datastar-rocket.js"), read(root, "web/register.js")),
+    )
+    write(
+        root,
+        "examples/dispatch/assets.hirsel",
+        page(read(root, "examples/dispatch/web/index.html")),
+    )
+    Ok(())
+}
+
+pub fn modules(rocket: Bytes, register: Bytes) -> Bytes {
+    let mut out: Bytes = list.new()
+    text(
+        mut out,
+        "//! Datastar server-sent HTML patches, directives, and reactive Place-backed web views.\n\n",
+    )
+    text(
+        mut out,
+        "// Written by tools/embed from web/. Do not edit.\npub const ROCKET_JS: FrozenBytes =\n    b",
+    )
+    literal(mut out, rocket, true)
+    text(mut out, "\n\npub const REGISTER_JS: FrozenBytes =\n    b")
+    literal(mut out, register, true)
+    text(mut out, "\n")
+    take out
+}
+
+pub fn page(html: Bytes) -> Bytes {
+    let mut out: Bytes = list.new()
+    text(
+        mut out,
+        "// Written by tools/embed from examples/dispatch/web. Do not edit.\npub const PAGE: String =\n    ",
+    )
+    literal(mut out, html, false)
+    text(mut out, "\n")
+    take out
+}
+
+fn read(d: Dir, path: String) -> Bytes waits {
+    let mut b: Bytes = list.new()
+    if let Error(_) = std.file.read(d, mut b, path) {
+        fail("cannot read \(path)")
+    }
+    take b
+}
+
+fn write(d: Dir, path: String, data: Bytes) waits {
+    if let Error(_) = std.file.write(d, path, data) {
+        fail("cannot write \(path)")
+    }
+}
+
+fn text(mut out: Bytes, s: String) {
+    list.extend(mut out, string.into_bytes(clone(s)))
+}
+
+// A byte string escapes every byte outside printable ASCII; a String literal keeps UTF-8 as is.
+fn literal(mut out: Bytes, body: Bytes, escape_all: bool) {
+    text(mut out, "\"")
+    for b in body {
+        if b == b'\t' {
+            text(mut out, "\\t")
+        } else if b == b'\n' {
+            text(mut out, "\\n")
+        } else if b == b'\r' {
+            text(mut out, "\\r")
+        } else if b == b'"' {
+            text(mut out, "\\\"")
+        } else if b == b'\\' {
+            text(mut out, "\\\\")
+        } else if escape_all && (b < 32u8 || b >= 127u8) {
+            let mut hex = string.from("\\x")
+            string.push_uint(mut hex, int.widen(b), 16, 2, '0')
+            text(mut out, hex)
+        } else {
+            list.push(mut out, b)
+        }
+    }
+    text(mut out, "\"")
+}

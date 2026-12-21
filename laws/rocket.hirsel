@@ -164,3 +164,17 @@ fn literal_choices_and_camel_case_fields() -> Result[(), ()] {
     )
     Ok(())
 }
+
+/// bug: a change under web/ that tools/embed did not carry into assets.hirsel
+/// ships a stale Rocket runtime or registration module.
+/// oracle: the module files under web/.
+@test
+fn embedded_modules_match_web(web: Dir) -> Result[(), ()] waits {
+    let mut rocket: Bytes = list.new()
+    result.unwrap(std.file.read(web, mut rocket, "datastar-rocket.js"))
+    assert(bytebuf.as_bytes(datastar.ROCKET_JS) == rocket)
+    let mut register: Bytes = list.new()
+    result.unwrap(std.file.read(web, mut register, "register.js"))
+    assert(bytebuf.as_bytes(datastar.REGISTER_JS) == register)
+    Ok(())
+}

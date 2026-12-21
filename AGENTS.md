@@ -10,8 +10,7 @@ This is the source of the Hirsel package `hirsel.ai/datastar`. The package inclu
 - **Signals answer commands.** Do not send `datastar-patch-signals` on a
   subscription.
 - **The dependency graph uses `hirsel.ai/html`, `std`, `store` and `runner`.**
-  The packed graph includes Runner's pinned `hirsel.ai/h2` and `hirsel.ai/s3`. `tools/check-packed`
-  checks the full closure. No client kernel, no generated client.
+  No client kernel, no generated client.
 - **The image holds slots and keys only.** A row's value is never kept per
   connection.
 - **No compatibility code.** Change the event shape or the image format
@@ -23,14 +22,14 @@ This is the source of the Hirsel package `hirsel.ai/datastar`. The package inclu
 
 ```sh
 hirsel fmt .
-hirsel test . --locked --test-timeout 300
-tools/check-packed
+hirsel test . --frozen --grant Fs
+hirsel test examples/dispatch --frozen --grant Clock --grant Random --grant Tasks --grant Stderr \
+    --grant Telemetry --grant Net --grant Fs
 ```
 
-`tools/prepare-example` writes the example's generated files (the packed
-archive, its manifest and lock, the embedded page and a copy of the reference
-DOM model). They are ignored by git. Run it again after changing the package,
-the page or `laws/dom.hirsel`.
+The examples and `tools/embed` are workspace members that bind this checkout by
+path. Run `hirsel run tools/embed --frozen` after changing a file under `web/`
+or `examples/dispatch/web/`.
 
 The browser evidence needs the example running and a Playwright install:
 

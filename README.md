@@ -163,11 +163,13 @@ creates, assigns and deletes tickets while technicians watch their own work in
 other browsers.
 
 ```sh
-tools/prepare-example
-cd examples/dispatch
-hirsel run . --locked --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry \
-    --grant 'Net=Listen 127.0.0.1/32 8787-8787'
+hirsel build examples/dispatch --frozen -o board --grant Clock --grant Random --grant Tasks \
+    --grant Stderr --grant Telemetry --grant 'Net=Listen 127.0.0.1/32 8787-8787'
+./board
 ```
+
+The repository is a workspace: the examples and `tools/embed` are members that
+bind this checkout's `hirsel.ai/datastar` by path.
 
 Open `http://127.0.0.1:8787/?as=dispatcher` in one browser and
 `http://127.0.0.1:8787/?as=tech-1` in another. `?ttl=5000` gives a credential
@@ -192,8 +194,8 @@ It shows the parts an application has to get right:
 
 ## Laws
 
-`hirsel test . --locked --test-timeout 300` runs the package laws in
-[laws/render.hirsel](laws/render.hirsel):
+`hirsel test . --frozen --grant Fs` runs the package laws in
+[laws/render.hirsel](laws/render.hirsel) and [laws/rocket.hirsel](laws/rocket.hirsel):
 
 - Signal text stays inside its JSON string, against bytes written by hand from
   the Datastar SSE reference.
@@ -204,10 +206,11 @@ It shows the parts an application has to get right:
 
 Escaping is html's and is proved by html's laws. Documents are computed by one
 reference DOM model,
-[laws/dom.hirsel](laws/dom.hirsel), which reads only the wire.
+[examples/dispatch/laws/dom.hirsel](examples/dispatch/laws/dom.hirsel), which reads only the wire.
 
-`tools/check-packed` packs the checkout and runs the laws that need a served
-board, in [examples/dispatch/laws/served.hirsel](examples/dispatch/laws/served.hirsel):
+`hirsel test examples/dispatch --frozen --grant Clock --grant Random --grant Tasks --grant Stderr
+--grant Telemetry --grant Net --grant Fs` runs the laws that need a served board, in
+[examples/dispatch/laws/served.hirsel](examples/dispatch/laws/served.hirsel):
 
 - A board over its route's allowance is refused before headers.
 - A technician who disconnects, misses an insert and then a delete of a ticket
@@ -216,23 +219,29 @@ board, in [examples/dispatch/laws/served.hirsel](examples/dispatch/laws/served.h
   ticket and its technician index. An explicit unassign clears the technician
   on the ticket and removes it from that technician's view.
 
-It then checks the dependency graph and that the package reaches no authority.
+The example binds the package with an empty authority ceiling, so a Datastar
+export that reached any authority would not compile.
+
+`tools/embed` writes `assets.hirsel` and `examples/dispatch/assets.hirsel` from
+the files under `web/` and `examples/dispatch/web/`; run `hirsel run tools/embed
+--frozen` after changing one. A law in each package fails when they differ.
 
 [examples/dispatch/evidence/browser.mjs](examples/dispatch/evidence/browser.mjs)
 drives two real browsers through the board with Playwright: collaboration,
 restricted disclosure in the DOM and in the raw stream bytes, repair after a cut
 link, the unsent draft, slow delivery and credential expiry.
 
-Run `tools/check-rocket` with `PLAYWRIGHT` pointing to a project containing
-`playwright-core`. Set `CHROMIUM` to use a sandboxed system Chrome. The check
-builds the example against a fresh package archive and binds a loopback port.
-It checks all eight prop types, two canvas bitmaps, a local signal, a root
+[examples/rocket/browser.mjs](examples/rocket/browser.mjs) takes the URL that the
+built example (`hirsel build examples/rocket --frozen -o rocket --grant Clock --grant Stderr
+--grant Stdout --grant Tasks --grant 'Net=Listen 127.0.0.1/32 0-65535'`) prints, with
+`PLAYWRIGHT` pointing to a project containing `playwright-core`. Set `CHROMIUM` to use a
+sandboxed system Chrome. It checks all eight prop types, two canvas bitmaps, a local signal, a root
 binding and both one-shot responses in Chromium.
 
 ## Toolchain
 
-The workflows pin and verify Hirsel `v0.4.2-pre`, which includes Runner's
-managed HTTP renderer.
+The workflows run every check offline on the Direct engine with the pinned
+bootstrap seed from the shared `hirsel-lang/.github` actions.
 
 ## License
 

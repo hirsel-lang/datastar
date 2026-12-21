@@ -1,0 +1,48 @@
+pkg_v1.Workspace(
+    members: ["examples/dispatch", "examples/rocket", "tools/embed"],
+    root_package: Some(Package(
+        name: "hirsel.ai/datastar",
+        version: "3.0.6",
+        min_hirsel: "0.5.2",
+        topics: Some(["datastar", "sse", "html", "web", "hypermedia"]),
+        charge: ChargeV1,
+        sources: [
+            ("datastar.hirsel", "datastar"),
+            ("directives.hirsel", "datastar"),
+            ("rocket.hirsel", "datastar"),
+            ("patches.hirsel", "datastar"),
+            ("assets.hirsel", "datastar"),
+        ],
+        dependencies: [
+            ("std", Toolchain(package: "std", major: 1, authority: [])),
+            ("runner", Toolchain(package: "runner", major: 1, authority: [])),
+            (
+                "html",
+                Published(
+                    package: "hirsel.ai/html",
+                    major: 2,
+                    root: "sha256:8ed8cad5bf45ff265dd340da480f0f8c43f49dc4e52e3d2c584e45720bdb3c0d",
+                    locator: Git(
+                        url: "https://github.com/hirsel-lang/html",
+                        rev: "31633d40a1b89d9a8de93b8d4c53ba448135d678",
+                        reference: None,
+                        dir: None,
+                    ),
+                    authority: [],
+                ),
+            ),
+        ],
+        tests: Some(Tests(
+            sources: [
+                ("examples/rocket/component.hirsel", "fixture"),
+                ("laws/rocket.hirsel", "rocket_laws"),
+                ("examples/dispatch/laws/dom.hirsel", "dom"),
+                ("laws/render.hirsel", "render_laws"),
+            ],
+            root_limit: Some(67108864),
+            grants: [ReadOnlyDir("web")],
+            runs: [],
+        )),
+        description: Some("Datastar server-sent HTML from Hirsel Place queries"),
+    )),
+)

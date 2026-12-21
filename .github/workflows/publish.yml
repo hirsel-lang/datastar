@@ -9,6 +9,7 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-24.04
+    environment: release
     steps:
       - name: Require main
         run: |
@@ -19,14 +20,42 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@main
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@605cb9eaa0bc31eec0e810d87d05810ca3bb9233
       - name: Configure the preview registry
-        run: tools/configure-registry
+        run: |
+          XDG_CONFIG_HOME="$RUNNER_TEMP/xdg-config"
+          mkdir -p "$XDG_CONFIG_HOME/hirsel"
+          cat > "$XDG_CONFIG_HOME/hirsel/config.hcfg" <<'HCFG'
+          user_v1.Config(
+              contexts: [],
+              routes: [
+                  Route(
+                      prefix: HostPrefix("hirsel.ai"),
+                      url: "https://pkg.hirsel.ai",
+                      release_key: "pkg.hirsel.ai/log+ee71224e+AQK3oOLh5Of7WBgCTTtOqAmo3l9ze3UvDU93B+IMUNLm",
+                      status_key: "pkg.hirsel.ai/status+a062169c+AQXYpltyNmd9BNMXU0j8/ZBVYdDsh9mL5FRNcfV+3L0d",
+                      legal_key: "rwdIgW0t0iNMEmbGMP1ITHVmJQVikWfmpSF89kgMimA=",
+                      quorum: Preview,
+                  ),
+              ],
+          )
+          HCFG
+          printf 'XDG_CONFIG_HOME=%s\n' "$XDG_CONFIG_HOME" >> "$GITHUB_ENV"
       - name: Run the package tests
-        run: hirsel test . --locked --rerun --test-timeout 300 -j 2
+        run: hirsel test . --locked --rerun --test-timeout 300 -j 2 --grant Fs
+      - id: oidc
+        uses: hirsel-lang/.github/.github/actions/oidc-token-command@605cb9eaa0bc31eec0e810d87d05810ca3bb9233
+        with:
+          environment: release
       - name: Publish the release
+        env:
+          OIDC_SUBJECT: ${{ steps.oidc.outputs.subject }}
+          OIDC_CONTEXT: ${{ steps.oidc.outputs.context }}
+          OIDC_TOKEN_COMMAND: ${{ steps.oidc.outputs.token-command }}
+          SOURCE_COMMIT: ${{ steps.oidc.outputs.source-commit }}
         run: |
           hirsel registry publish \
-            --oidc-subject subject.json \
-            --oidc-token-command ./oidc-token.sh \
-            --source-commit "$GITHUB_SHA"
+            --oidc-subject "$OIDC_SUBJECT" \
+            --oidc-context "$OIDC_CONTEXT" \
+            --oidc-token-command "$OIDC_TOKEN_COMMAND" \
+            --source-commit "$SOURCE_COMMIT"

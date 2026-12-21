@@ -11,17 +11,16 @@ pkg_v1.Package(
         ("html", Published(
             package: "hirsel.ai/html",
             major: 2,
-            root: "sha256:2de0790f1fe7a564effaf9a2bc7427bf8efec762f87a3991d7844cdbc9d811e5",
+            root: "sha256:8ed8cad5bf45ff265dd340da480f0f8c43f49dc4e52e3d2c584e45720bdb3c0d",
             locator: Git(
                 url: "https://github.com/hirsel-lang/html",
-                rev: "37e2cf726072631d92f876929cf91c77dd2e081a",
+                rev: "31633d40a1b89d9a8de93b8d4c53ba448135d678",
                 reference: None,
                 dir: None,
             ),
             authority: [],
         )),
-        ("datastar", Published(package: "hirsel.ai/datastar", major: 3,
-            root: "@DATASTAR_ROOT@", locator: Archive("datastar.hpkg"), authority: [])),
+        ("datastar", Path(package: "hirsel.ai/datastar", major: 3, path: "../..", authority: [])),
     ],
     tests: Some(Tests(
         sources: [("laws/dom.hirsel", "dom"), ("laws/served.hirsel", "served_laws")],
@@ -34,6 +33,7 @@ pkg_v1.Package(
             Telemetry,
             Net(Listen(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
             Net(Connect(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+            ReadOnlyDir("examples/dispatch/web"),
         ],
         runs: [],
     )),

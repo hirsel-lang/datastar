@@ -13,6 +13,7 @@ fn net_error(problem: NetError) -> String {
         BoundNotListening(code) => "BoundNotListening, OS error \(code)",
         Oversize(..) => string.from("Oversize"),
         Exhausted => string.from("Exhausted"),
+        NoSpace => string.from("NoSpace"),
     }
 }
 
@@ -53,6 +54,7 @@ fn client_error(
         FieldsTooLarge => string.push(mut detail, "FieldsTooLarge"),
         Deadline => string.push(mut detail, "Deadline"),
         Cancelled => string.push(mut detail, "Cancelled"),
+        PrematureEof => string.push(mut detail, "PrematureEof"),
     }
     take detail
 }
@@ -372,5 +374,16 @@ fn check_reconnect(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
     if doc != want {
         fail(result.unwrap(string.from_utf8(take doc)))
     }
+    Ok(())
+}
+
+/// bug: a change to web/index.html that tools/embed did not carry into
+/// assets.hirsel serves a stale page.
+/// oracle: web/index.html.
+@test
+fn the_embedded_page_matches_web(web: Dir) -> Result[(), ()] waits {
+    let mut page = string.new()
+    result.unwrap(std.file.read_string(web, mut page, "index.html"))
+    assert(assets.PAGE == page)
     Ok(())
 }

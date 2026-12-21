@@ -194,7 +194,7 @@ It shows the parts an application has to get right:
 
 ## Laws
 
-`hirsel test . --frozen --grant Fs` runs the package laws in
+`hirsel test . --all --frozen --grant Fs` runs the package laws in
 [laws/render.hirsel](laws/render.hirsel) and [laws/rocket.hirsel](laws/rocket.hirsel):
 
 - Signal text stays inside its JSON string, against bytes written by hand from
@@ -208,7 +208,7 @@ Escaping is html's and is proved by html's laws. Documents are computed by one
 reference DOM model,
 [examples/dispatch/laws/dom.hirsel](examples/dispatch/laws/dom.hirsel), which reads only the wire.
 
-`hirsel test examples/dispatch --frozen --grant Clock --grant Random --grant Tasks --grant Stderr
+`hirsel test examples/dispatch --all --frozen --grant Clock --grant Random --grant Tasks --grant Stderr
 --grant Telemetry --grant Net --grant Fs` runs the laws that need a served board, in
 [examples/dispatch/laws/served.hirsel](examples/dispatch/laws/served.hirsel):
 

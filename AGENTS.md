@@ -22,8 +22,8 @@ This is the source of the Hirsel package `hirsel.ai/datastar`. The package inclu
 
 ```sh
 hirsel fmt .
-hirsel test . --frozen --grant Fs
-hirsel test examples/dispatch --frozen --grant Clock --grant Random --grant Tasks --grant Stderr \
+hirsel test . --all --frozen --grant Fs
+hirsel test examples/dispatch --all --frozen --grant Clock --grant Random --grant Tasks --grant Stderr \
     --grant Telemetry --grant Net --grant Fs
 ```
 

@@ -25,9 +25,12 @@ jobs:
         examples/dispatch
         examples/rocket
         tools/embed
+      # Tests run in fresh directories, so the web assets arrive as a read-only fixture. A
+      # fixture needs a single launch policy, so dispatch's Dir law runs apart from its Net laws.
       tests: |
-        . --grant Fs
-        examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs
+        . --grant Fs --fixture web=web
+        examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --exact local/dispatch@1/served_laws/the_embedded_page_matches_web --fixture web=examples/dispatch/web
+        examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --exact local/dispatch@1/served_laws/a_delete_after_a_missed_delta_repairs_on_reconnect --exact local/dispatch@1/served_laws/a_render_over_the_route_allowance_is_refused_before_headers --exact local/dispatch@1/served_laws/assignment_rejects_bad_fields_without_clearing_the_ticket
       required: |
         hirsel.ai/datastar@3/rocket_laws/upstream_bundle_digest
         hirsel.ai/datastar@3/rocket_laws/embedded_modules_match_web
@@ -35,7 +38,7 @@ jobs:
         local/dispatch@1/served_laws/a_delete_after_a_missed_delta_repairs_on_reconnect
         local/dispatch@1/served_laws/a_render_over_the_route_allowance_is_refused_before_headers
         local/dispatch@1/served_laws/assignment_rejects_bad_fields_without_clearing_the_ticket
-      floors: '{". --grant Fs": 8, "examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs": 4}'
+      floors: '{". --grant Fs --fixture web=web": 8, "examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --exact local/dispatch@1/served_laws/the_embedded_page_matches_web --fixture web=examples/dispatch/web": 1, "examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --exact local/dispatch@1/served_laws/a_delete_after_a_missed_delta_repairs_on_reconnect --exact local/dispatch@1/served_laws/a_render_over_the_route_allowance_is_refused_before_headers --exact local/dispatch@1/served_laws/assignment_rejects_bad_fields_without_clearing_the_ticket": 3}'
 
   browser:
     runs-on: ubuntu-24.04

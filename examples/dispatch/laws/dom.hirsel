@@ -65,10 +65,6 @@ fn splice(doc: Bytes, start: u64, end: u64, with: Bytes) -> Bytes {
     take out
 }
 
-fn starts_with(raw: Bytes, prefix: Bytes) -> bool {
-    list.len(raw) >= list.len(prefix) && list.slice(raw, 0, list.len(prefix)) == prefix
-}
-
 fn apply_event(doc: Bytes, event: Bytes) -> Bytes {
     if event == b":" {
         return std.http.copy_bytes(doc)
@@ -90,11 +86,11 @@ fn apply_event(doc: Bytes, event: Bytes) -> Bytes {
                 fail("the stream holds an event that is not datastar-patch-elements")
             }
             first = false
-        } else if starts_with(line, b"data: mode ") {
+        } else if std.list.starts_with(line, b"data: mode ") {
             list.append(mut mode, list.slice(line, 11, list.len(line)))
-        } else if starts_with(line, b"data: selector #") {
+        } else if std.list.starts_with(line, b"data: selector #") {
             list.append(mut selector, list.slice(line, 16, list.len(line)))
-        } else if starts_with(line, b"data: elements ") {
+        } else if std.list.starts_with(line, b"data: elements ") {
             list.append(mut elements, list.slice(line, 15, list.len(line)))
         } else {
             fail("the event holds a line the Datastar reference does not define")
@@ -115,7 +111,7 @@ fn apply_event(doc: Bytes, event: Bytes) -> Bytes {
     if list.len(mode) != 0 || list.len(selector) != 0 {
         fail("the event uses a mode this package never sends")
     }
-    if !starts_with(elements, b"<div id=\"") {
+    if !std.list.starts_with(elements, b"<div id=\"") {
         fail("a morphed fragment does not start with its id")
     }
     let quote = option.unwrap(find(elements, b"\"", 9))

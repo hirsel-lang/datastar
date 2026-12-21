@@ -42,7 +42,7 @@ PLAYWRIGHT=/path/to/project/with/playwright-core node examples/dispatch/evidence
 A law is worth the real bug it alone catches. Escaping is proved by html's laws;
 do not copy them here. Expected bytes are written by
 hand from the HTML standard or the Datastar SSE reference, never pasted from a
-run. Documents are compared through [laws/dom.hirsel](laws/dom.hirsel), the one
+run. Documents are compared through [laws/dom.hirsel](examples/dispatch/laws/dom.hirsel), the one
 reference DOM model, so add a case to an existing law before writing a new one.
 Laws that need Runner serving live in the example, because a package has no
 test-only dependencies.

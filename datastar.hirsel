@@ -608,7 +608,7 @@ pub fn patch_signals(take s: Signals, only_if_missing: bool) -> Bytes {
     if only_if_missing {
         line(mut data, b"onlyIfMissing ", "true")
     }
-    list.append(mut data, b"signals ")
+    key(mut data, b"signals ")
     if list.len(body) == 0 {
         list.append(mut data, b"{")
     } else {

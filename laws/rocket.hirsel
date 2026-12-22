@@ -111,6 +111,168 @@ fn patch_options_frame_each_field() -> Result[(), ()] {
     Ok(())
 }
 
+type Alpha: codec {
+    alpha: Option[u64]
+}
+
+fn merge(mut h: html.Writer) {
+    html.div(
+        mut h,
+        html.plain,
+        fn(mut c) {
+            html.text(mut c, "Merge")
+        },
+    )
+}
+
+fn one_two() -> datastar.Signals {
+    let mut s = datastar.signals()
+    datastar.set_u64(mut s, "one", 1)
+    datastar.set_u64(mut s, "two", 2)
+    take s
+}
+
+fn same(name: String, got: Bytes, want: Bytes) {
+    if got != want {
+        let mut text: Bytes = list.new()
+        list.append(mut text, got)
+        fail("\(name): \(result.unwrap(string.from_utf8(take text)))")
+    }
+}
+
+/// bug: an event this package writes that a Datastar client reads differently from the
+/// official SDKs' events.
+/// oracle: sdk/tests/golden/{get,post}/*/output.txt of starfederation/datastar at
+/// d3e63f61e82031ed8f9678a44e54d1fdc1c94b0c (MIT, see NOTICES.md), by case name.
+///
+/// Written differently, same meaning to the client:
+/// - removeElements*: upstream puts mode before selector; field order carries no meaning.
+/// - patchElementsWithMultilineElements: a newline in text is `&#10;` on one data line.
+/// - patchSignalsWithMultilineSignals: JSON spells the newline `\u000a`, not `\n`.
+/// - *WithAllOptions: without the `id` and `retry` lines, which this API does not offer.
+///
+/// Left out:
+/// - executeScript*: this package writes no raw script text.
+/// - patchSignalsWithMultilineJson: signals are typed values, never raw JSON text.
+/// - The request half of readSignalsFromBody and the get cases: requests are the app's codec.
+@test
+fn upstream_sdk_golden_events() -> Result[(), ()] {
+    let elements = b"event: datastar-patch-elements\ndata: elements <div>Merge</div>\n\n"
+    let signals = b"event: datastar-patch-signals\ndata: signals {\"one\":1,\"two\":2}\n\n"
+    let plain = result.unwrap(datastar.patch_elements(datastar.patch_options(), merge))
+    same("patchElementsWithoutDefaults, readSignalsFromBody", plain, elements)
+
+    let mut opts = datastar.patch_options()
+    opts.mode = Outer
+    opts.view_transition = false
+    same("patchElementsWithDefaults", result.unwrap(datastar.patch_elements(opts, merge)), elements)
+    opts.mode = Append
+    opts.selector = datastar.selector("div")
+    opts.view_transition = true
+    same(
+        "patchElementsWithAllOptions",
+        result.unwrap(datastar.patch_elements(opts, merge)),
+        b"event: datastar-patch-elements\ndata: selector div\ndata: mode append\ndata: useViewTransition true\ndata: elements <div>Merge</div>\n\n",
+    )
+    same(
+        "patchElementsWithMultilineElements",
+        result.unwrap(datastar.patch_elements(
+            datastar.patch_options(),
+            fn(mut h) {
+                html.div(
+                    mut h,
+                    html.plain,
+                    fn(mut c) {
+                        html.text(mut c, "\n  ")
+                        html.span(
+                            mut c,
+                            html.plain,
+                            fn(mut t) {
+                                html.text(mut t, "Merge")
+                            },
+                        )
+                        html.text(mut c, "\n")
+                    },
+                )
+            },
+        )),
+        b"event: datastar-patch-elements\ndata: elements <div>&#10;  <span>Merge</span>&#10;</div>\n\n",
+    )
+
+    let mut remove = datastar.patch_options()
+    remove.mode = Remove
+    remove.selector = datastar.selector("#target")
+    same(
+        "removeElementsWithDefaults, removeElementsWithoutDefaults",
+        result.unwrap(datastar.patch_elements(remove, html.empty)),
+        b"event: datastar-patch-elements\ndata: selector #target\ndata: mode remove\n\n",
+    )
+    remove.view_transition = true
+    same(
+        "removeElementsWithAllOptions",
+        result.unwrap(datastar.patch_elements(remove, html.empty)),
+        b"event: datastar-patch-elements\ndata: selector #target\ndata: mode remove\ndata: useViewTransition true\n\n",
+    )
+
+    same(
+        "patchSignalsWithDefaults, patchSignalsWithoutDefaults",
+        datastar.patch_signals(one_two(), false),
+        signals,
+    )
+    same(
+        "patchSignalsWithAllOptions",
+        datastar.patch_signals(one_two(), true),
+        b"event: datastar-patch-signals\ndata: onlyIfMissing true\ndata: signals {\"one\":1,\"two\":2}\n\n",
+    )
+    let mut lines = datastar.signals()
+    datastar.set_text(mut lines, "one", "first\n signal")
+    datastar.set_text(mut lines, "two", "second signal")
+    same(
+        "patchSignalsWithMultilineSignals",
+        datastar.patch_signals(take lines, false),
+        b"event: datastar-patch-signals\ndata: signals {\"one\":\"first\\u000a signal\",\"two\":\"second signal\"}\n\n",
+    )
+    let mut gone = datastar.signals()
+    datastar.unset(mut gone, "one")
+    same(
+        "removeSignalsWithDefaults",
+        datastar.patch_signals(take gone, false),
+        b"event: datastar-patch-signals\ndata: signals {\"one\":null}\n\n",
+    )
+    let mut nested = datastar.signals()
+    datastar.unset(mut nested, "one")
+    let alpha: std.json.Format[Alpha] = result.unwrap(std.json.typed())
+    result.unwrap(datastar.set_json(mut nested, "two", alpha, Alpha(alpha: None)))
+    same(
+        "removeSignalsWithAllOptions",
+        datastar.patch_signals(take nested, false),
+        b"event: datastar-patch-signals\ndata: signals {\"one\":null,\"two\":{\"alpha\":null}}\n\n",
+    )
+
+    let mut two = result.unwrap(datastar.patch_elements(datastar.patch_options(), merge))
+    list.append(
+        mut two,
+        result.unwrap(datastar.patch_elements(
+            datastar.patch_options(),
+            fn(mut h) {
+                html.div(
+                    mut h,
+                    html.plain,
+                    fn(mut c) {
+                        html.text(mut c, "Merge 2")
+                    },
+                )
+            },
+        )),
+    )
+    same(
+        "sendTwoEvents",
+        two,
+        b"event: datastar-patch-elements\ndata: elements <div>Merge</div>\n\nevent: datastar-patch-elements\ndata: elements <div>Merge 2</div>\n\n",
+    )
+    Ok(())
+}
+
 @test
 fn upstream_bundle_digest() -> Result[(), ()] {
     let digest = std.sha256.hash(bytebuf.as_bytes(datastar.ROCKET_JS))

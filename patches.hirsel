@@ -39,10 +39,16 @@ pub fn patch_options() -> PatchOptions {
 
 pub type PatchError = MissingSelector | Render(html.Error) | Http(std.http.ResponseError)
 
-fn line(mut data: Bytes, key: Bytes, value: String) {
-    list.append(mut data, key)
+fn key(mut data: Bytes, name: Bytes) {
+    if list.len(data) != 0 {
+        list.push(mut data, b'\n')
+    }
+    list.append(mut data, name)
+}
+
+fn line(mut data: Bytes, name: Bytes, value: String) {
+    key(mut data, name)
     list.append(mut data, string.as_bytes(value))
-    list.push(mut data, b'\n')
 }
 
 pub fn patch_elements(
@@ -83,8 +89,17 @@ pub fn patch_elements(
     if let Some(target) = opts.transition_selector {
         line(mut data, b"viewTransitionSelector ", target.text)
     }
-    list.append(mut data, b"elements ")
-    html.render(mut data, body) ?=> |e| Render(e)
+    if mode == "remove" {
+        let mut targets: Bytes = list.new()
+        html.render(mut targets, body) ?=> |e| Render(e)
+        if list.len(targets) != 0 {
+            key(mut data, b"elements ")
+            list.append(mut data, targets)
+        }
+    } else {
+        key(mut data, b"elements ")
+        html.render(mut data, body) ?=> |e| Render(e)
+    }
     Ok(single_event("datastar-patch-elements", data))
 }
 

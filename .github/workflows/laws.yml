@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@d79357e1803a2e467b1b305fddef380dac0c26b2
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
     with:
       paths: |
         .
@@ -38,6 +38,12 @@ jobs:
         local/dispatch@1/served_laws/a_delete_after_a_missed_delta_repairs_on_reconnect
         local/dispatch@1/served_laws/a_render_over_the_route_allowance_is_refused_before_headers
         local/dispatch@1/served_laws/assignment_rejects_bad_fields_without_clearing_the_ticket
+        hirsel.ai/datastar@3/render_laws/deltas_fold_to_the_document_of_a_fresh_complete
+        hirsel.ai/datastar@3/render_laws/signal_text_cannot_leave_its_json_string
+        hirsel.ai/datastar@3/rocket_laws/literal_choices_and_camel_case_fields
+        hirsel.ai/datastar@3/rocket_laws/patch_options_frame_each_field
+        hirsel.ai/datastar@3/rocket_laws/prop_attribute_wire
+        hirsel.ai/datastar@3/rocket_laws/scoped_directives_and_keys
       floors: '{". --grant Fs --fixture web=web": 8, "examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --exact local/dispatch@1/served_laws/the_embedded_page_matches_web --fixture web=examples/dispatch/web": 1, "examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --exact local/dispatch@1/served_laws/a_delete_after_a_missed_delta_repairs_on_reconnect --exact local/dispatch@1/served_laws/a_render_over_the_route_allowance_is_refused_before_headers --exact local/dispatch@1/served_laws/assignment_rejects_bad_fields_without_clearing_the_ticket": 3}'
 
   browser:
@@ -47,9 +53,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@d79357e1803a2e467b1b305fddef380dac0c26b2
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
       - id: store
-        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@d79357e1803a2e467b1b305fddef380dac0c26b2
+        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

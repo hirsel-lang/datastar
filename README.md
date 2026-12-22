@@ -240,7 +240,7 @@ binding and both one-shot responses in Chromium.
 
 ## Toolchain
 
-The workflows run every check offline on the Direct engine with the pinned
+The workflows run every check offline with the pinned
 bootstrap seed from the shared `hirsel-lang/.github` actions.
 
 ## License

@@ -5,7 +5,7 @@ Server-rendered live HTML for Hirsel: a renderer that turns any Place query into
 
 The server owns the state, the browser keeps a DOM, and no client kernel runs in
 the page. A page built this way needs the Datastar script and nothing else from
-Hirsel. Its dependency graph is `hirsel.ai/html`, `std`, `store` and `runner`.
+Hirsel. It depends on `hirsel.ai/html`, `std` and `runner`.
 
 ## What it does
 

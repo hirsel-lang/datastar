@@ -9,7 +9,8 @@ This is the source of the Hirsel package `hirsel.ai/datastar`. The package inclu
   function that takes markup, or a `String` that becomes an expression.
 - **Signals answer commands.** Do not send `datastar-patch-signals` on a
   subscription.
-- **The dependency graph uses `hirsel.ai/html`, `std`, `store` and `runner`.**
+- **The package depends on `hirsel.ai/html`, `std` and `runner`.** The dispatch
+  example also uses `store`.
   No client kernel, no generated client.
 - **The image holds slots and keys only.** A row's value is never kept per
   connection.

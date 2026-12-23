@@ -587,15 +587,14 @@ pub fn unset(mut s: Signals, name: String) {
 }
 
 /// Encode arrays, records and other typed signal values using the caller's JSON format.
-pub fn set_json[T](
+pub fn set_json[T: codec](
     mut s: Signals,
     name: String,
     format: std.json.Format[T],
     value: T,
 ) -> Result[(), std.json.TypedWriteError] {
     let mut encoded = string.new()
-    let mut scratch: Bytes = list.new()
-    std.json.push_typed(mut encoded, format, value, mut scratch)?
+    std.json.push_typed(mut encoded, format, value)?
     member(mut s, name)
     list.append(mut s.out, string.as_bytes(encoded))
     Ok(())

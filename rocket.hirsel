@@ -65,13 +65,12 @@ pub fn date_prop() -> PropCodec[std.time.Timestamp] {
 }
 
 /// The format selects the Hirsel type and its JSON representation. Rocket maps null to {}.
-pub fn json_prop[T](take format: std.json.Format[T]) -> PropCodec[T] {
+pub fn json_prop[T: codec](take format: std.json.Format[T]) -> PropCodec[T] {
     PropCodec(
         schema: "\"json\"",
         encode: fn(value: T) -> String {
             let mut out = string.new()
-            let mut scratch: Bytes = list.new()
-            result.unwrap(std.json.push_typed(mut out, format, value, mut scratch))
+            result.unwrap(std.json.push_typed(mut out, format, value))
             if out == "null" {
                 fail("Rocket JSON maps null to an empty object")
             }

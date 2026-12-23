@@ -2,7 +2,7 @@ pkg_v1.Workspace(
     members: ["examples/dispatch", "examples/rocket", "tools/embed"],
     root_package: Some(Package(
         name: "hirsel.ai/datastar",
-        version: "3.0.6",
+        version: "3.0.7",
         min_hirsel: "0.5.2",
         topics: Some(["datastar", "sse", "html", "web", "hypermedia"]),
         charge: ChargeV1,

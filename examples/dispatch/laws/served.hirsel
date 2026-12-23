@@ -110,7 +110,7 @@ fn dial(
         addr,
         "board",
         c,
-        take req,
+        req,
         std.clock.deadline_after_ms(host.mono_ns(c), 10000u64),
     )
         ?=> |e| client_error("dial", method, target, e)

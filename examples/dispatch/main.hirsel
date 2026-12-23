@@ -27,7 +27,7 @@ pub fn main(
         return Ok(())
     }
     let mut text = string.from("dispatch board stopped: ")
-    string.push(mut text, runner.start_text(take why))
+    string.push(mut text, runner.start_text(why))
     string.push(mut text, "\n")
     let _ = stderr.write(report, take text)
     Error(Exit(status: 1u8))

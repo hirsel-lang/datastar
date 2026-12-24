@@ -20,19 +20,17 @@ jobs:
   laws:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@2539bbe784d09a2adb3938eebacefaf711d8a0f7
     with:
-      seed: bootstrap-4fc037ac
-      seed-sha256: f322eee87edaff6a3b755334ac0e4b366bb0663721168bd46ad524aa42fd65ee
+      seed: bootstrap-09acc7dd
+      seed-sha256: bbbbfdd0dbac58e3884334b5d1051c0c5d48664e60da7fcc210e50f3d764ec19
       paths: |
         .
         examples/dispatch
         examples/rocket
         tools/embed
-      # Tests run in fresh directories, so the web assets arrive as a read-only fixture. A
-      # fixture needs a single launch policy, so dispatch's Dir law runs apart from its Net laws.
+      # Tests run in fresh directories, so the web assets arrive as a read-only fixture.
       tests: |
         . --grant Fs --fixture web=web
-        examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --exact local/dispatch@1/served_laws/the_embedded_page_matches_web --fixture web=examples/dispatch/web
-        examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --exact local/dispatch@1/served_laws/a_delete_after_a_missed_delta_repairs_on_reconnect --exact local/dispatch@1/served_laws/a_render_over_the_route_allowance_is_refused_before_headers --exact local/dispatch@1/served_laws/assignment_rejects_bad_fields_without_clearing_the_ticket
+        examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --fixture web=examples/dispatch/web
       required: |
         hirsel.ai/datastar@3/rocket_laws/upstream_bundle_digest
         hirsel.ai/datastar@3/rocket_laws/embedded_modules_match_web
@@ -47,7 +45,7 @@ jobs:
         hirsel.ai/datastar@3/rocket_laws/prop_attribute_wire
         hirsel.ai/datastar@3/rocket_laws/scoped_directives_and_keys
         hirsel.ai/datastar@3/rocket_laws/upstream_sdk_golden_events
-      floors: '{". --grant Fs --fixture web=web": 9, "examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --exact local/dispatch@1/served_laws/the_embedded_page_matches_web --fixture web=examples/dispatch/web": 1, "examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --exact local/dispatch@1/served_laws/a_delete_after_a_missed_delta_repairs_on_reconnect --exact local/dispatch@1/served_laws/a_render_over_the_route_allowance_is_refused_before_headers --exact local/dispatch@1/served_laws/assignment_rejects_bad_fields_without_clearing_the_ticket": 3}'
+      floors: '{". --grant Fs --fixture web=web": 9, "examples/dispatch --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry --grant Net --grant Fs --fixture web=examples/dispatch/web": 4}'
 
   browser:
     runs-on: ubuntu-24.04
@@ -58,8 +56,8 @@ jobs:
           persist-credentials: false
       - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
-          seed: bootstrap-4fc037ac
-          sha256: f322eee87edaff6a3b755334ac0e4b366bb0663721168bd46ad524aa42fd65ee
+          seed: bootstrap-09acc7dd
+          sha256: bbbbfdd0dbac58e3884334b5d1051c0c5d48664e60da7fcc210e50f3d764ec19
       - id: store
         uses: hirsel-lang/.github/.github/actions/hirsel-package-store@2539bbe784d09a2adb3938eebacefaf711d8a0f7
       - uses: actions/setup-node@v4

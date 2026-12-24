@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { serve } from '../serve.mjs'
 
 const { chromium } = createRequire(process.env.PLAYWRIGHT + '/')('playwright-core')
-const base = new URL(process.argv[2])
+const example = await serve(process.argv.slice(2))
+const base = example.url
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM, chromiumSandbox: Boolean(process.env.CHROMIUM), headless: true,
 })
@@ -60,4 +62,5 @@ try {
   console.log('8 typed props, scoped counter, root binding, 2 preserved canvases, element and signal SSE replies, 0 console errors or external requests')
 } finally {
   await browser.close()
+  await example.stop()
 }

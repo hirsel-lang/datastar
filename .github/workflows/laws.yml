@@ -77,35 +77,9 @@ jobs:
         env:
           PACKAGE_STORE: ${{ steps.store.outputs.path }}
         run: |
-          hirsel build examples/dispatch --frozen --package-store "$PACKAGE_STORE" -o board \
-              --grant Clock --grant Random --grant Tasks --grant Stderr --grant Telemetry \
-              --grant 'Net=Listen 127.0.0.1/32 8787-8787'
-          hirsel build examples/rocket --frozen --package-store "$PACKAGE_STORE" -o rocket \
-              --grant Clock --grant Stderr --grant Stdout --grant Tasks \
-              --grant 'Net=Listen 127.0.0.1/32 0-65535'
+          hirsel build examples/dispatch --frozen --package-store "$PACKAGE_STORE" -o board
+          hirsel build examples/rocket --frozen --package-store "$PACKAGE_STORE" -o rocket
       - name: Drive the dispatch board in two browsers
-        run: |
-          ./board > "$RUNNER_TEMP/board.log" 2>&1 &
-          board=$!
-          trap 'kill "$board" 2>/dev/null || true; cat "$RUNNER_TEMP/board.log"' EXIT
-          for _ in $(seq 1 120); do
-              if curl -fsS -o /dev/null http://127.0.0.1:8787/?as=dispatcher; then break; fi
-              kill -0 "$board"
-              sleep 1
-          done
-          cd examples/dispatch
-          node evidence/browser.mjs
+        run: node examples/dispatch/evidence/browser.mjs ./board
       - name: Exercise Rocket components through one-shot HTTP patches
-        run: |
-          ./rocket > "$RUNNER_TEMP/rocket.out" 2> "$RUNNER_TEMP/rocket.log" &
-          rocket=$!
-          trap 'kill "$rocket" 2>/dev/null || true; cat "$RUNNER_TEMP/rocket.log"' EXIT
-          url=
-          for _ in $(seq 1 120); do
-              url=$(head -n 1 "$RUNNER_TEMP/rocket.out")
-              if [[ -n $url ]]; then break; fi
-              kill -0 "$rocket"
-              sleep 1
-          done
-          [[ $url == http://127.0.0.1:* ]]
-          node examples/rocket/browser.mjs "$url"
+        run: node examples/rocket/browser.mjs ./rocket

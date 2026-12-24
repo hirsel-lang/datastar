@@ -21,6 +21,15 @@ pkg_v1.Package(
         ("datastar", Path(package: "hirsel.ai/datastar", major: 3, path: "../..", authority: [])),
     ],
     build: Some(Build(root_limit: Some(1073741824))),
-    program: Some(Program(module: Some("main"))),
+    program: Some(Program(
+        module: Some("main"),
+        grants: Some([
+            Clock,
+            Tasks,
+            Stderr,
+            Stdout,
+            Net(Listen(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+        ]),
+    )),
     description: Some("A Rocket component with one-shot Datastar responses"),
 )

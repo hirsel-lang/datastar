@@ -32,10 +32,10 @@ The examples and `tools/embed` are workspace members that bind this checkout by
 path. Run `hirsel run tools/embed --frozen` after changing a file under `web/`
 or `examples/dispatch/web/`.
 
-The browser evidence needs the example running and a Playwright install:
+The browser evidence needs a Playwright install and starts the example itself:
 
 ```sh
-PLAYWRIGHT=/path/to/project/with/playwright-core node examples/dispatch/evidence/browser.mjs
+PLAYWRIGHT=/path/to/project/with/playwright-core node examples/dispatch/evidence/browser.mjs hirsel run examples/dispatch
 ```
 
 ## Laws

@@ -38,6 +38,16 @@ pkg_v1.Package(
         runs: [],
     )),
     build: Some(Build(root_limit: Some(1073741824))),
-    program: Some(Program(module: Some("main"))),
+    program: Some(Program(
+        module: Some("main"),
+        grants: Some([
+            Clock,
+            Random,
+            Tasks,
+            Stderr,
+            Telemetry,
+            Net(Listen(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+        ]),
+    )),
     description: Some("A dispatch board that streams ticket updates with Datastar"),
 )

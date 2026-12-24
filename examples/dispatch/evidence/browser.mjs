@@ -1,15 +1,17 @@
-// Browser evidence for the dispatch board. Start the example first (see README), then:
+// Browser evidence for the dispatch board. It starts the board with the command it is given:
 //
-//   PLAYWRIGHT=/path/to/a/project/with/playwright-core CHROMIUM=/path/to/chrome node evidence/browser.mjs
+//   PLAYWRIGHT=/path/to/a/project/with/playwright-core CHROMIUM=/path/to/chrome \
+//       node examples/dispatch/evidence/browser.mjs hirsel run examples/dispatch
 //
 // Each browser reaches the board through its own TCP relay, so the script can cut one browser's
 // link, slow it down and read the bytes that browser was sent.
 import net from 'node:net'
 import http from 'node:http'
 import { createRequire } from 'node:module'
+import { serve } from '../../serve.mjs'
 
 const { chromium } = createRequire(process.env.PLAYWRIGHT + '/')('playwright-core')
-const BOARD = 8787
+const board = await serve(process.argv.slice(2))
 const results = []
 const check = (name, ok, detail = '') => {
   results.push({ name, ok: !!ok, detail: String(detail) })
@@ -17,11 +19,11 @@ const check = (name, ok, detail = '') => {
 }
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 
-function relay(port) {
+function relay() {
   const link = { cut: false, delay: 0, received: [], sockets: new Set() }
   const server = net.createServer(client => {
     if (link.cut) return client.destroy()
-    const upstream = net.connect(BOARD, '127.0.0.1')
+    const upstream = net.connect(Number(board.url.port), '127.0.0.1')
     link.sockets.add(client).add(upstream)
     let queue = Promise.resolve()
     const later = act => {
@@ -49,7 +51,10 @@ function relay(port) {
   // Every byte the board sent this browser, on every connection, in the order it was sent.
   link.bytes = () => Buffer.concat(link.received).toString('utf8')
   link.close = () => { link.sever(); server.close() }
-  return new Promise(ready => server.listen(port, '127.0.0.1', () => ready(link)))
+  return new Promise(ready => server.listen(0, '127.0.0.1', () => {
+    link.port = server.address().port
+    ready(link)
+  }))
 }
 
 // A service that is not Hirsel: plain JSON over HTTP on another origin.
@@ -57,21 +62,21 @@ const shifts = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
   res.end(JSON.stringify({ shift: 'night shift, depot B' }))
 })
-await new Promise(ready => shifts.listen(8789, '127.0.0.1', ready))
+await new Promise(ready => shifts.listen(0, '127.0.0.1', ready))
 
-const dispatcherLink = await relay(8788)
-const techLink = await relay(8790)
-const expiringLink = await relay(8791)
+const dispatcherLink = await relay()
+const techLink = await relay()
+const expiringLink = await relay()
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined })
 
-async function open(port, query) {
+async function open(link, query) {
   const context = await browser.newContext()
   const page = await context.newPage()
   page.seen = []
   page.on('response', reply => page.seen.push({
     url: reply.url(), status: reply.status(), type: reply.headers()['content-type'] || '',
   }))
-  await page.goto(`http://127.0.0.1:${port}/?${query}`)
+  await page.goto(`http://127.0.0.1:${link.port}/?${query}`)
   await page.waitForSelector('#board-value')
   return page
 }
@@ -104,9 +109,10 @@ const press = (page, ticket, label) =>
 
 let failed
 try {
-  const shift = encodeURIComponent('http://127.0.0.1:8789/shift')
-  const dispatcher = await open(8788, 'as=dispatcher')
-  const tech = await open(8790, `as=tech-1&shift=${shift}`)
+  const shiftUrl = `http://127.0.0.1:${shifts.address().port}/shift`
+  const shift = encodeURIComponent(shiftUrl)
+  const dispatcher = await open(dispatcherLink, 'as=dispatcher')
+  const tech = await open(techLink, `as=tech-1&shift=${shift}`)
 
   // Collaboration, both ways, with no reload.
   const pump = await create(dispatcher, 'Replace <b>pump</b> & seal')
@@ -155,7 +161,7 @@ try {
     JSON.stringify(summary.groups[0].value))
   check('the page also calls a service that is not Hirsel',
     await tech.textContent('#shift') === 'night shift, depot B' &&
-    tech.seen.some(reply => reply.url === 'http://127.0.0.1:8789/shift'))
+    tech.seen.some(reply => reply.url === shiftUrl))
 
   // The unsent draft and repair: the link drops, a delta is missed, the selected ticket is
   // deleted elsewhere, the link returns.
@@ -193,7 +199,7 @@ try {
   techLink.delay = 0
 
   // Credential expiry withdraws the private HTML.
-  const expiring = await open(8791, 'as=tech-1&ttl=4000')
+  const expiring = await open(expiringLink, 'as=tech-1&ttl=4000')
   check('an expiring credential first shows its tickets', same(await until(() => tickets(expiring), want), want))
   await expiring.waitForSelector('#board[data-withdrawn]', { timeout: 20000 })
   check('expiry withdraws the private HTML from the DOM', same(await tickets(expiring), []) &&
@@ -201,9 +207,8 @@ try {
   check('the withdrawal is the last board event on the wire',
     expiringLink.bytes().slice(expiringLink.bytes().lastIndexOf('event: datastar-patch-elements'))
       .startsWith('event: datastar-patch-elements\ndata: elements <div id="board" data-withdrawn=""></div>\n\n'))
-  await sleep(1500)
-  check('after expiry the board refuses the credential',
-    expiring.seen.some(reply => new URL(reply.url).pathname === '/board' && reply.status === 401) &&
+  const refused = () => expiring.seen.some(reply => new URL(reply.url).pathname === '/board' && reply.status === 401)
+  check('after expiry the board refuses the credential', await until(refused, true) &&
     same(await tickets(expiring), []))
 } catch (error) {
   failed = error
@@ -213,6 +218,8 @@ try {
 await browser.close()
 for (const link of [dispatcherLink, techLink, expiringLink]) link.close()
 shifts.close()
+await board.stop()
+if (failed) console.log(board.output())
 const bad = results.filter(result => !result.ok).length + (failed ? 1 : 0)
 console.log(`${results.length - results.filter(result => !result.ok).length} passed, ${bad} failed`)
 process.exit(bad ? 1 : 0)

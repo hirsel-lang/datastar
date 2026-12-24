@@ -163,18 +163,16 @@ creates, assigns and deletes tickets while technicians watch their own work in
 other browsers.
 
 ```sh
-hirsel build examples/dispatch --frozen -o board --grant Clock --grant Random --grant Tasks \
-    --grant Stderr --grant Telemetry --grant 'Net=Listen 127.0.0.1/32 8787-8787'
-./board
+hirsel run examples/dispatch
 ```
 
 The repository is a workspace: the examples and `tools/embed` are members that
 bind this checkout's `hirsel.ai/datastar` by path.
 
-Open `http://127.0.0.1:8787/?as=dispatcher` in one browser and
-`http://127.0.0.1:8787/?as=tech-1` in another. `?ttl=5000` gives a credential
-that expires after five seconds. The sign-in is a demo: the token is the role
-name.
+It listens on a free loopback port and prints `listening on http://127.0.0.1:PORT/`. Open
+that address with `?as=dispatcher` in one browser and with `?as=tech-1` in another.
+`?ttl=5000` gives a credential that expires after five seconds. The sign-in is a demo: the
+token is the role name.
 
 It shows the parts an application has to get right:
 
@@ -229,14 +227,18 @@ the files under `web/` and `examples/dispatch/web/`; run `hirsel run tools/embed
 [examples/dispatch/evidence/browser.mjs](examples/dispatch/evidence/browser.mjs)
 drives two real browsers through the board with Playwright: collaboration,
 restricted disclosure in the DOM and in the raw stream bytes, repair after a cut
-link, the unsent draft, slow delivery and credential expiry.
+link, the unsent draft, slow delivery and credential expiry. Like the Rocket script below, it
+starts the example with the command it is given and stops it at the end:
 
-[examples/rocket/browser.mjs](examples/rocket/browser.mjs) takes the URL that the
-built example (`hirsel build examples/rocket --frozen -o rocket --grant Clock --grant Stderr
---grant Stdout --grant Tasks --grant 'Net=Listen 127.0.0.1/32 0-65535'`) prints, with
-`PLAYWRIGHT` pointing to a project containing `playwright-core`. Set `CHROMIUM` to use a
-sandboxed system Chrome. It checks all eight prop types, two canvas bitmaps, a local signal, a root
-binding and both one-shot responses in Chromium.
+```sh
+export PLAYWRIGHT=/path/to/project/with/playwright-core
+node examples/dispatch/evidence/browser.mjs hirsel run examples/dispatch
+node examples/rocket/browser.mjs hirsel run examples/rocket
+```
+
+[examples/rocket/browser.mjs](examples/rocket/browser.mjs) checks all eight prop types, two
+canvas bitmaps, a local signal, a root binding and both one-shot responses in Chromium. Set
+`CHROMIUM` to use a sandboxed system Chrome.
 
 ## Toolchain
 

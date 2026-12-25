@@ -75,8 +75,8 @@ jobs:
         env:
           PACKAGE_STORE: ${{ steps.store.outputs.path }}
         run: |
-          hirsel build examples/dispatch --frozen --package-store "$PACKAGE_STORE" -o board
-          hirsel build examples/rocket --frozen --package-store "$PACKAGE_STORE" -o rocket
+          hirsel build examples/dispatch --frozen --package-store "$PACKAGE_STORE" --approve sha256:b129136d645ff1268a1ff13a1653c44e0fdc6bc7389b0d37bc42eab55ee429ba -o board
+          hirsel build examples/rocket --frozen --package-store "$PACKAGE_STORE" --approve sha256:bd7abb8b4ffe7abcec9223cba685067d299a2bec44b9a666b4abd5a9d0192987 -o rocket
       - name: Drive the dispatch board in two browsers
         run: node examples/dispatch/evidence/browser.mjs ./board
       - name: Exercise Rocket components through one-shot HTTP patches

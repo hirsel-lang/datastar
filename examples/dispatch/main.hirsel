@@ -1,16 +1,19 @@
 type PhaseReport: send {
     watch: Receiver[Receiver[runner.Phase]],
+    status: Latest[runner.Status],
     report: Stderr,
 }
 
 fn report_address(take job: PhaseReport) waits {
-    let PhaseReport(watch: take watch, report) = take job
+    let PhaseReport(watch: take watch, status, report) = take job
     let Ok(take phases) = channel.receive(watch) else {
         return
     }
     while let Ok(phase) = channel.receive(phases) {
-        if let Starting(Listening(at)) = phase {
-            let _ = stderr.write(report, "listening on http://127.0.0.1:\(at.port)/\n")
+        if let Starting(Listening) = phase {
+            if let Some(at) = latest.read(status).addr {
+                let _ = stderr.write(report, "listening on http://127.0.0.1:\(at.port)/\n")
+            }
         }
     }
 }
@@ -44,7 +47,7 @@ pub fn main(
     let reporter = task.spawn(
         tasks,
         bytes 65536,
-        PhaseReport(watch: take watch, report),
+        PhaseReport(watch: take watch, status: latest.handle(status), report),
         report_address,
     )
     let ended = runner.operate_report(

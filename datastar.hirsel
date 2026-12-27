@@ -123,11 +123,12 @@ fn draw_part(
 
 // The image is this connection's present rows in (slot, key) order. An entry is the slot as a
 // little-endian u16, the key length as a little-endian u32, and the key.
-type Entry {
+//
+// A `Place` is where the last row landed in it: `at` is where its entry starts or belongs, `prior`
+// the start of the entry that ends there, when `at` is not 0, and `index` the entries before.
+type Place {
     at: u64,
-    end: u64,
-    found: bool,
-    after: Option[(u64, u64)],
+    prior: u64,
     index: u64,
 }
 
@@ -136,29 +137,50 @@ fn entry_end(image: Bytes, at: u64) -> u64 {
     at + 6 + int.widen(n)
 }
 
-fn locate(image: Bytes, slot: u64, key: Bytes) -> Entry {
-    let mut at = 0u64
-    let mut after: Option[(u64, u64)] = None
-    let mut index = 0u64
+fn compare_entry(image: Bytes, at: u64, end: u64, slot: u64, key: Bytes) -> Order {
+    let held = entry_slot(image, at)
+    if held < slot {
+        return Less
+    }
+    if held > slot {
+        return Greater
+    }
+    list.compare_bytes(list.slice(image, at + 6, end), key)
+}
+
+// Moves `place` to a row and returns the end of its entry when the image holds it. Runner
+// sends rows in (slot, key) order, except that a page's trimmed rows precede its changes, so
+// the walk goes on from the last row and starts over only for a row that belongs before it.
+fn locate(image: Bytes, mut place: Place, slot: u64, key: Bytes) -> Option[u64] {
+    let mut at = place.at
+    let mut prior = place.prior
+    let mut index = place.index
+    if at != 0 && compare_entry(image, prior, at, slot, key) != Less {
+        at = 0
+        index = 0
+    }
+    let mut found: Option[u64] = None
     while at < list.len(image) {
         let end = entry_end(image, at)
-        let here: u16 = list.word_le(image, at)
-        let held: u64 = int.widen(here)
+        let held = entry_slot(image, at)
         if held == slot {
             match list.compare_bytes(list.slice(image, at + 6, end), key) {
-                Equal => return Entry(at, end, found: true, after, index),
-                Greater => return Entry(at, end: at, found: false, after, index),
-                Less => {
-                    after = Some((at + 6, end))
+                Less => {},
+                Equal => {
+                    found = Some(end)
+                    break
                 },
+                Greater => break,
             }
         } else if held > slot {
-            return Entry(at, end: at, found: false, after, index)
+            break
         }
+        prior = at
         at = end
         index += 1
     }
-    Entry(at, end: at, found: false, after, index)
+    place = Place(at, prior, index)
+    found
 }
 
 fn insert_entry(mut image: Bytes, at: u64, slot: u64, key: Bytes) {
@@ -202,6 +224,7 @@ fn complete(
     // `drawn` of the image's i-th entry.
     let mut drawn: Bytes = list.new()
     let mut spans: List[(u64, u64)] = list.new()
+    let mut place = Place(at: 0, prior: 0, index: 0)
     runner.ctx.rows(
         batch,
         scoped fn(row: runner.HttpRenderRow) {
@@ -211,8 +234,7 @@ fn complete(
             if row.slot >= slots {
                 fail("datastar: a row names a slot the region does not declare")
             }
-            let place = locate(image, row.slot, row.key)
-            if place.found {
+            if let Some(_) = locate(image, mut place, row.slot, row.key) {
                 fail("datastar: a complete Batch repeats a row key")
             }
             insert_entry(mut image, place.at, row.slot, row.key)
@@ -265,6 +287,7 @@ fn delta(
 ) -> runner.HttpRendered {
     let mut image: Bytes = list.with_capacity(list.len(previous) + list.len(batch.rows))
     list.append(mut image, previous)
+    let mut place = Place(at: 0, prior: 0, index: 0)
     let mut event: Bytes = list.new()
     if let Some(value) = batch.value {
         list.append(mut event, string.as_bytes(PATCH))
@@ -278,30 +301,27 @@ fn delta(
             if row.slot >= slots {
                 fail("datastar: a row names a slot the region does not declare")
             }
-            let place = locate(image, row.slot, row.key)
+            let held = locate(image, mut place, row.slot, row.key)
             let element_id = row_id(id, row.slot, row.key)
             let Some(value) = row.value else {
-                if place.found {
-                    remove_entry(mut image, place.at, place.end)
+                if let Some(end) = held {
+                    remove_entry(mut image, place.at, end)
                     push_selector(mut event, "remove", string.as_bytes(element_id))
                     list.push(mut event, b'\n')
                 }
                 return
             }
-            if place.found {
+            if let Some(_) = held {
                 list.append(mut event, string.as_bytes(PATCH))
             } else {
-                match place.after {
-                    Some((start, end)) => {
-                        let mut target: Bytes = list.new()
-                        push_row_id(mut target, id, row.slot, list.slice(image, start, end))
-                        push_selector(mut event, "after", target)
-                    },
-                    None => {
-                        let mut target: Bytes = list.new()
-                        push_list_id(mut target, id, row.slot)
-                        push_selector(mut event, "prepend", target)
-                    },
+                let mut target: Bytes = list.new()
+                if place.at != 0 && entry_slot(image, place.prior) == row.slot {
+                    let before = list.slice(image, place.prior + 6, place.at)
+                    push_row_id(mut target, id, row.slot, before)
+                    push_selector(mut event, "after", target)
+                } else {
+                    push_list_id(mut target, id, row.slot)
+                    push_selector(mut event, "prepend", target)
                 }
                 insert_entry(mut image, place.at, row.slot, row.key)
             }

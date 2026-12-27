@@ -176,14 +176,25 @@ fn deltas_fold_to_the_document_of_a_fresh_complete() -> Result[(), ()] {
     if dom.apply(string.as_bytes(EMPTY), fresh.event) != want {
         fail("a fresh complete of the same rows draws a different document")
     }
-    // The image a delta leaves must serve the next delta as a complete's image would.
+    // The image a delta leaves must serve the next delta as a complete's image would. Rows
+    // land between the same two neighbours, next to a removed row and before the last one.
     let mut next: Bytes = list.new()
+    push_row(mut next, 0u16, b"ca", Some("CA"))
+    push_row(mut next, 0u16, b"cb", Some("CB"))
     push_row(mut next, 0u16, b"d", None)
-    push_row(mut next, 0u16, b"cc", Some("CC"))
-    let after_fold = rendered(false, None, rows_of(2u32, next), three.image)
-    let after_fresh = rendered(false, None, rows_of(2u32, next), fresh.image)
+    push_row(mut next, 0u16, b"da", Some("DA"))
+    push_row(mut next, 0u16, b"c0", Some("C0"))
+    push_row(mut next, 0u16, b"cb", Some("CB2"))
+    let after_fold = rendered(false, None, rows_of(6u32, next), three.image)
+    let after_fresh = rendered(false, None, rows_of(6u32, next), fresh.image)
     if after_fold.event != after_fresh.event {
         fail("a folded image and a fresh image place the next delta differently")
+    }
+    doc = dom.apply(want, after_fold.event)
+    let placed =
+        b"<main><div id=\"t\"><div id=\"t-value\">v3</div><div id=\"t-0\"><div id=\"t-0-63\" title=\"C\"><span>C</span></div><div id=\"t-0-6330\" title=\"C0\"><span>C0</span></div><div id=\"t-0-6361\" title=\"CA\"><span>CA</span></div><div id=\"t-0-6362\" title=\"CB2\"><span>CB2</span></div><div id=\"t-0-6461\" title=\"DA\"><span>DA</span></div><div id=\"t-0-65\" title=\"E\"><span>E</span></div></div><div id=\"t-1\"><div id=\"t-1-77\" title=\"W\"><span>W</span></div></div></div></main>"
+    if doc != placed {
+        fail(result.unwrap(string.from_utf8(take doc)))
     }
     let empty_value = rendered(false, Some(b""), rows_of(0u32, b""), after_fold.image)
     let empty_patch =

@@ -73,7 +73,9 @@ fn check_served(
     let served = match runner.fixture.start(take config, 5000u64) {
         Ok(take served) => take served,
         Error(Start(why)) => fail(runner.start_text(why)),
-        Error(_) => fail("the dispatch board did not start"),
+        Error(
+            runner.fixture.Deadline(..) | runner.fixture.Full(..),
+        ) => fail("the dispatch board did not start"),
     }
     let addr = option.unwrap(runner.fixture.status(served).addr)
     let checked = check(n, c, addr)

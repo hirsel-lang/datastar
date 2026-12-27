@@ -499,9 +499,8 @@ fn run_call[A: codec, R: codec, E: codec](
         context,
         runner.call_want(take key, stream, p, take arg, deadline_ms),
     )
-    let reply = match take outcome {
-        Returned(take reply) => take reply,
-        other => return Error(NotRun(take other)),
+    let Returned(reply) = view outcome else {
+        return Error(NotRun(take outcome))
     }
     let returned: std.codec.Codec[Result[R, E]] = std.codec.of()
     match std.codec.decode(returned, reply) {

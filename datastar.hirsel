@@ -516,22 +516,75 @@ pub fn signals() -> Signals {
     Signals(out: list.new())
 }
 
-fn push_json_string(mut out: Bytes, s: String) {
-    list.push(mut out, b'"')
-    for c in string.as_bytes(s) {
-        if c < 32u8
-            || c == b'"'
-            || c == b'\\'
-            || c == b'<'
-            || c == b'>'
-            || c == b'&'
-            || c == 127u8 {
-            list.append(mut out, b"\\u00")
-            let (high, low) = std.hex.encode_byte(c, false)
-            list.push(mut out, high)
-            list.push(mut out, low)
+fn push_json_escape(mut out: Bytes, c: u8) {
+    list.append(mut out, b"\\u00")
+    let (high, low) = std.hex.encode_byte(c, false)
+    list.push(mut out, high)
+    list.push(mut out, low)
+}
+
+fn flush_json_mask(mut out: Bytes, raw: Bytes, base: u64, mut from: u64, mask: u64) {
+    let mut m = mask
+    while m != 0 {
+        let pos = base + int.widen(int.trailing_zeros(m))
+        if pos > from {
+            list.append(mut out, list.slice(raw, from, pos))
+        }
+        push_json_escape(mut out, raw[pos])
+        from = pos + 1
+        m = m & (m - 1)
+    }
+}
+
+fn push_json_long(mut out: Bytes, raw: Bytes) {
+    let n = list.len(raw)
+    let ctrl: Simd[u8, 16] = simd.splat(32u8)
+    let four: Simd[u8, 16] = simd.splat(4u8)
+    let amp: Simd[u8, 16] = simd.splat(b'&')
+    let two: Simd[u8, 16] = simd.splat(2u8)
+    let gt: Simd[u8, 16] = simd.splat(b'>')
+    let sl: Simd[u8, 16] = simd.splat(b'\\')
+    let del: Simd[u8, 16] = simd.splat(127u8)
+    let mut from: u64 = 0
+    let mut k: u64 = 0
+    while k < n {
+        let at = if n - k >= 16 {
+            k
         } else {
-            list.push(mut out, c)
+            n - 16
+        }
+        let v: Simd[u8, 16] = list.lanes(raw, at)
+        let hits = (simd.lt(v, ctrl) | simd.eq(v | four, amp))
+            | (simd.eq(v | two, gt) | simd.eq(v, sl) | simd.eq(v, del))
+        let mask = simd.bitmask(hits) >> (k - at)
+        if mask != 0 {
+            flush_json_mask(mut out, raw, k, mut from, mask)
+        }
+        k = at + 16
+    }
+    if from < n {
+        list.append(mut out, list.slice(raw, from, n))
+    }
+}
+
+fn push_json_string(mut out: Bytes, s: String) {
+    let raw = string.as_bytes(s)
+    list.push(mut out, b'"')
+    if list.len(raw) >= 16 {
+        push_json_long(mut out, raw)
+    } else {
+        for c in raw {
+            if c < 32u8
+                || c == b'"'
+                || c == b'\\'
+                || c == b'<'
+                || c == b'>'
+                || c == b'&'
+                || c == 127u8 {
+                push_json_escape(mut out, c)
+            } else {
+                list.push(mut out, c)
+            }
         }
     }
     list.push(mut out, b'"')

@@ -111,7 +111,7 @@ fn patch_options_frame_each_field() -> Result[(), ()] {
     Ok(())
 }
 
-type Alpha: codec {
+type Alpha: codec + readable {
     alpha: Option[u64]
 }
 

@@ -20,8 +20,8 @@ jobs:
   laws:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@2539bbe784d09a2adb3938eebacefaf711d8a0f7
     with:
-      seed: bootstrap-bc88102a
-      seed-sha256: 06ed1dddb9e7277087df3d1a9520a269082dcf9b736a6c70953af0351ce8bd0e
+      seed: bootstrap-06efdfa8
+      seed-sha256: 54de663e83a3da9653875764a8c0a6f3f2a17661b27c57430b8de356114b740a
       paths: |
         .
         examples/dispatch
@@ -56,8 +56,8 @@ jobs:
           persist-credentials: false
       - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
-          seed: bootstrap-bc88102a
-          sha256: 06ed1dddb9e7277087df3d1a9520a269082dcf9b736a6c70953af0351ce8bd0e
+          seed: bootstrap-06efdfa8
+          sha256: 54de663e83a3da9653875764a8c0a6f3f2a17661b27c57430b8de356114b740a
       - id: store
         uses: hirsel-lang/.github/.github/actions/hirsel-package-store@2539bbe784d09a2adb3938eebacefaf711d8a0f7
       - uses: actions/setup-node@v4

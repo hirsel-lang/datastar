@@ -659,7 +659,7 @@ pub fn unset(mut s: Signals, name: String) {
 }
 
 /// Encode arrays, records and other typed signal values using the caller's JSON format.
-pub fn set_json[T: codec](
+pub fn set_json[T: codec + readable](
     mut s: Signals,
     name: String,
     format: std.json.Format[T],

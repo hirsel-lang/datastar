@@ -1,4 +1,4 @@
-pub type Detail: codec {
+pub type Detail: codec + readable {
     label: String
 }
 

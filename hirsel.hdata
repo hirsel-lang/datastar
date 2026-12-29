@@ -3,7 +3,8 @@ pkg_v1.Workspace(
     root_package: Some(Package(
         name: "hirsel.ai/datastar",
         version: "3.0.7",
-        min_hirsel: "0.5.2",
+        min_hirsel: "0.6.0",
+        license: Some("MIT"),
         topics: Some(["datastar", "sse", "html", "web", "hypermedia"]),
         charge: ChargeV1,
         sources: [
@@ -13,6 +14,7 @@ pkg_v1.Workspace(
             ("patches.hirsel", "datastar"),
             ("assets.hirsel", "datastar"),
         ],
+        assets: Some(["NOTICES.md", "web/LICENSE.md"]),
         dependencies: [
             ("std", Toolchain(package: "std", major: 1, authority: [])),
             ("runner", Toolchain(package: "runner", major: 1, authority: [])),

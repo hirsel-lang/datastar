@@ -67,8 +67,8 @@ fn check_served(
     err: Stderr,
     telemetry: Telemetry,
     allowance: u64,
-    check: fn(Net, Clock, Addr) -> Result[(), String] waits,
-) -> Result[(), ()] waits {
+    check: fn(Net, Clock, Addr) -> Result[(), String],
+) -> Result[(), ()] {
     let config = board.config(n, c, r, tasks, std.net.localhost(0u16), err, telemetry, allowance)
     let served = match runner.fixture.start(take config, 5000u64) {
         Ok(take served) => take served,
@@ -100,7 +100,7 @@ fn dial(
     method: String,
     target: String,
     take headers: List[std.http_client.Header],
-) -> Result[std.http_client.Connection, String] waits {
+) -> Result[std.http_client.Connection, String] {
     let req = std.http_client.Request(
         method: clone(method),
         target: clone(target),
@@ -126,7 +126,7 @@ fn watch(
     c: Clock,
     addr: Addr,
     who: Bytes,
-) -> Result[std.http_client.Connection, String] waits {
+) -> Result[std.http_client.Connection, String] {
     let mut headers: List[std.http_client.Header] = list.new()
     list.push(mut headers, header("Authorization", who))
     list.push(mut headers, header("Accept", b"text/event-stream"))
@@ -134,7 +134,7 @@ fn watch(
 }
 
 // The next Datastar event on the stream. Heartbeat comments and the retry field are not events.
-fn event(mut client: std.http_client.Connection) -> Bytes waits {
+fn event(mut client: std.http_client.Connection) -> Bytes {
     let mut got: Bytes = list.with_capacity(65536u64)
     loop {
         if result.unwrap(std.http_client.read(mut client, mut got)) == 0u64 {
@@ -160,7 +160,7 @@ fn command(
     stream: String,
     p: u64,
     done: Bytes,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let key = "\"\(stream).\(p)\""
     let mut headers: List[std.http_client.Header] = list.new()
     list.push(mut headers, header("Authorization", b"Bearer dispatcher"))
@@ -210,12 +210,12 @@ fn a_render_over_the_route_allowance_is_refused_before_headers(
     n: Net,
     err: Stderr,
     telemetry: Telemetry,
-) -> Result[(), ()] waits {
+) -> Result[(), ()] {
     // The empty board alone is longer than 64 bytes.
     check_served(c, r, tasks, n, err, telemetry, 64u64, check_render_refusal)
 }
 
-fn check_render_refusal(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
+fn check_render_refusal(n: Net, c: Clock, addr: Addr) -> Result[(), String] {
     let mut client = watch(n, c, addr, b"Bearer dispatcher")?
     let status = std.http_client.status(std.http_client.head(client))
     let mut body: Bytes = list.with_capacity(4096u64)
@@ -237,18 +237,18 @@ fn assignment_rejects_bad_fields_without_clearing_the_ticket(
     n: Net,
     err: Stderr,
     telemetry: Telemetry,
-) -> Result[(), ()] waits {
+) -> Result[(), ()] {
     check_served(c, r, tasks, n, err, telemetry, board.BOARD_ALLOWANCE, check_assignment)
 }
 
-fn board_snapshot(n: Net, c: Clock, addr: Addr, who: Bytes) -> Result[Bytes, String] waits {
+fn board_snapshot(n: Net, c: Clock, addr: Addr, who: Bytes) -> Result[Bytes, String] {
     let mut client = watch(n, c, addr, who)?
     let doc = dom.apply(string.as_bytes(EMPTY), event(mut client))
     std.http_client.close(take client)
     Ok(take doc)
 }
 
-fn assignment_still_held(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
+fn assignment_still_held(n: Net, c: Clock, addr: Addr) -> Result[(), String] {
     let dispatcher = board_snapshot(n, c, addr, b"Bearer dispatcher")?
     let technician = board_snapshot(n, c, addr, b"Bearer tech-1")?
     if dom.find(dispatcher, b"#1 pump</strong><span class=\"tech\">tech-1</span>", 0) == None
@@ -258,7 +258,7 @@ fn assignment_still_held(n: Net, c: Clock, addr: Addr) -> Result[(), String] wai
     Ok(())
 }
 
-fn bad_escape(n: Net, c: Clock, addr: Addr, stream: String) -> Result[(), String] waits {
+fn bad_escape(n: Net, c: Clock, addr: Addr, stream: String) -> Result[(), String] {
     // The typed HTTP client refuses an invalid escape before it sends the request.
     let mut req = string.from(
         "POST /assign?ticket=1&tech=%zz HTTP/1.1\r\nHost: board\r\nAuthorization: Bearer dispatcher\r\nIdempotency-Key: \"",
@@ -281,7 +281,7 @@ fn bad_escape(n: Net, c: Clock, addr: Addr, stream: String) -> Result[(), String
     Ok(())
 }
 
-fn check_assignment(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
+fn check_assignment(n: Net, c: Clock, addr: Addr) -> Result[(), String] {
     let stream = stream_id(c)
     command(n, c, addr, "/create?title=pump", stream, 0, b"Created ticket #1")?
     command(n, c, addr, "/assign?ticket=1&tech=1", stream, 1, b"Assigned.")?
@@ -345,11 +345,11 @@ fn a_delete_after_a_missed_delta_repairs_on_reconnect(
     n: Net,
     err: Stderr,
     telemetry: Telemetry,
-) -> Result[(), ()] waits {
+) -> Result[(), ()] {
     check_served(c, r, tasks, n, err, telemetry, board.BOARD_ALLOWANCE, check_reconnect)
 }
 
-fn check_reconnect(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
+fn check_reconnect(n: Net, c: Clock, addr: Addr) -> Result[(), String] {
     let stream = stream_id(c)
     command(n, c, addr, "/create?title=pump", stream, 0, b"Created ticket #1")?
     command(n, c, addr, "/create?title=valve", stream, 1, b"Created ticket #2")?
@@ -383,7 +383,7 @@ fn check_reconnect(n: Net, c: Clock, addr: Addr) -> Result[(), String] waits {
 /// assets.hirsel serves a stale page.
 /// oracle: web/index.html.
 @test
-fn the_embedded_page_matches_web(web: Dir) -> Result[(), ()] waits {
+fn the_embedded_page_matches_web(web: Dir) -> Result[(), ()] {
     let mut page = string.new()
     result.unwrap(std.file.read_string(web, mut page, "index.html"))
     assert(assets.PAGE == page)

@@ -443,7 +443,7 @@ fn open_board(
     _scratch: Region,
     mut _out: std.http.Responder,
     context: runner.Ctx,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     runner.ctx.subscribe(context, board_key(), list.new())
 }
 
@@ -563,7 +563,7 @@ fn post_create(
     _scratch: Region,
     mut _out: std.http.Responder,
     context: runner.Ctx,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let title = match form_text(req, "title") {
         Ok(take title) => take title,
         Error(problem) => return bad_field("title", problem),
@@ -595,7 +595,7 @@ fn post_assign(
     _scratch: Region,
     mut _out: std.http.Responder,
     context: runner.Ctx,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let ticket = ticket_id(req)
     let choice = tech_id(req)
     let (Ok(id), Ok(tech)) = (ticket, choice) else {
@@ -628,7 +628,7 @@ fn post_delete(
     _scratch: Region,
     mut _out: std.http.Responder,
     context: runner.Ctx,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let id = match ticket_id(req) {
         Ok(id) => id,
         Error(problem) => return bad_field("ticket", problem),
@@ -653,7 +653,7 @@ fn post_note(
     _scratch: Region,
     mut _out: std.http.Responder,
     context: runner.Ctx,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let (id, take text) = match (ticket_id(req), form_text(req, "text")) {
         (Ok(id), Ok(take text)) => (id, take text),
         (Error(ticket), Error(text)) => {

@@ -4,7 +4,7 @@ type PhaseReport: send {
     report: Stderr,
 }
 
-fn report_address(take job: PhaseReport) waits {
+fn report_address(take job: PhaseReport) {
     let PhaseReport(watch: take watch, status, report) = take job
     let Ok(take phases) = channel.receive(watch) else {
         return
@@ -27,7 +27,7 @@ pub fn main(
     tasks: Tasks,
     report: Stderr,
     telemetry: Telemetry,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let (_stop, stopping): (Sender[()], Receiver[()]) = channel.new(1u64)
     let status = runner.status_root() ?=> |_| Exit(status: 2u8)
     let config = board.config(

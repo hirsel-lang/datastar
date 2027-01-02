@@ -331,7 +331,7 @@ fn literal_choices_and_camel_case_fields() -> Result[(), ()] {
 /// ships a stale Rocket runtime or registration module.
 /// oracle: the module files under web/.
 @test
-fn embedded_modules_match_web(web: Dir) -> Result[(), ()] waits {
+fn embedded_modules_match_web(web: Dir) -> Result[(), ()] {
     let mut rocket: Bytes = list.new()
     result.unwrap(std.file.read(web, mut rocket, "datastar-rocket.js"))
     assert(bytebuf.as_bytes(datastar.ROCKET_JS) == rocket)

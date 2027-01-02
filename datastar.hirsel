@@ -108,7 +108,7 @@ fn draw_part(
     mut out: Bytes,
     take element_id: String,
     part: Part,
-    draw: scoped fn(Part, mut Element),
+    draw: scoped fn(Part, mut Element) nowait,
 ) {
     let Some(take id) = html.id(take element_id) else {
         fail("datastar: a derived element id is not an HTML id")
@@ -214,9 +214,9 @@ fn complete(
     id: String,
     slots: u64,
     batch: runner.HttpRenderBatch,
-    draw: scoped fn(Part, mut Element),
+    draw: scoped fn(Part, mut Element) nowait,
 ) -> runner.HttpRendered {
-    let Some(query_value) = batch.value else {
+    if option.is_none(batch.value) {
         fail("datastar: a complete Batch must carry its value")
     }
     let mut image: Bytes = list.with_capacity(list.len(batch.rows))
@@ -254,7 +254,9 @@ fn complete(
     list.append(mut event, b"<div id=\"")
     list.append(mut event, string.as_bytes(id))
     list.append(mut event, b"\">")
-    draw_part(mut event, value_id(id), Value(query_value), draw)
+    if let Some(query_value) = batch.value {
+        draw_part(mut event, value_id(id), Value(query_value), draw)
+    }
     let mut at = 0u64
     let mut next = 0u64
     for slot in 0u64 .. slots {
@@ -283,7 +285,7 @@ fn delta(
     slots: u64,
     batch: runner.HttpRenderBatch,
     previous: Bytes,
-    draw: scoped fn(Part, mut Element),
+    draw: scoped fn(Part, mut Element) nowait,
 ) -> runner.HttpRendered {
     let mut image: Bytes = list.with_capacity(list.len(previous) + list.len(batch.rows))
     list.append(mut image, previous)
@@ -354,7 +356,7 @@ pub fn render(
     slots: u64,
     batch: runner.HttpRenderBatch,
     previous: Bytes,
-    draw: scoped fn(Part, mut Element),
+    draw: scoped fn(Part, mut Element) nowait,
 ) -> runner.HttpRendered {
     checked_region(id)
     if slots > 65535 {
@@ -405,7 +407,7 @@ pub fn withdrawal(id: String) -> Bytes {
 /// hold for its image, staged Batches, queued event and one render. `steps` bounds a render.
 pub fn renderer(
     id: String,
-    render_batch: fn(runner.HttpRenderBatch, Bytes) -> runner.HttpRendered,
+    render_batch: fn(runner.HttpRenderBatch, Bytes) -> runner.HttpRendered nowait,
     allowance: u64,
     steps: u64,
 ) -> runner.HttpRenderer {
@@ -422,8 +424,8 @@ pub fn page[A: send](
         Region,
         mut std.http.Responder,
         runner.Ctx,
-    ) -> Result[std.http.Outcome, std.http.HandlerError] waits,
-    render_batch: fn(runner.HttpRenderBatch, Bytes) -> runner.HttpRendered,
+    ) -> Result[std.http.Outcome, std.http.HandlerError],
+    render_batch: fn(runner.HttpRenderBatch, Bytes) -> runner.HttpRendered nowait,
     allowance: u64,
     steps: u64,
 ) -> runner.HttpHandlerRoute[A] {
@@ -453,7 +455,7 @@ pub fn command[A: send](
         Region,
         mut std.http.Responder,
         runner.Ctx,
-    ) -> Result[std.http.Outcome, std.http.HandlerError] waits,
+    ) -> Result[std.http.Outcome, std.http.HandlerError],
 ) -> runner.HttpHandlerRoute[A] {
     let mut calls: List[Bytes] = list.new()
     list.push(mut calls, take key)
@@ -483,7 +485,7 @@ fn run_call[A: codec, R: codec, E: codec](
     take key: Bytes,
     want: A,
     deadline_ms: u32,
-) -> Result[R, CommandError[E]] waits {
+) -> Result[R, CommandError[E]] {
     let Some(raw) = std.http.field(req, b"idempotency-key") else {
         return Error(MissingKey)
     }
@@ -519,7 +521,7 @@ pub fn run[A: codec, R: codec, E: codec](
     want: A,
     deadline_ms: u32,
     reply: scoped fn(Result[R, CommandError[E]], mut Signals),
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let outcome: Result[R, CommandError[E]] = run_call(req, context, take key, want, deadline_ms)
     let mut s = signals()
     reply(outcome, mut s)

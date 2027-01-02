@@ -106,7 +106,7 @@ pub fn main(
     tasks: Tasks,
     err: Stderr,
     output: Stdout,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let (take listener, addr) = result.unwrap(host.listen(n, std.net.localhost(0u16), 8u16))
     let base = "http://127.0.0.1:\(addr.port)\n"
     result.unwrap(stdout.write(output, take base))

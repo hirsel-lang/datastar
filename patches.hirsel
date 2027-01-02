@@ -53,7 +53,7 @@ fn line(mut data: Bytes, name: Bytes, value: String) {
 
 pub fn patch_elements(
     opts: PatchOptions,
-    body: scoped fn(mut html.Writer),
+    body: scoped fn(mut html.Writer) nowait,
 ) -> Result[Bytes, PatchError] {
     let mut data: Bytes = list.new()
     let mode = match opts.mode {
@@ -106,7 +106,7 @@ pub fn patch_elements(
 pub fn elements_reply(
     status: u16,
     opts: PatchOptions,
-    body: scoped fn(mut html.Writer),
+    body: scoped fn(mut html.Writer) nowait,
 ) -> Result[std.http.Response, PatchError] {
     let data = patch_elements(opts, body)?
     let response = event_reply(status, take data) ?=> |e| Http(e)

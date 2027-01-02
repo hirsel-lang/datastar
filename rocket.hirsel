@@ -1,7 +1,7 @@
 /// A browser codec description and its matching Hirsel encoder.
 pub opaque type PropCodec[T] {
     schema: String,
-    encode: own fn(T) -> String,
+    encode: own fn(T) -> String nowait,
     quote_nested: bool,
     presence: bool
 }
@@ -159,7 +159,7 @@ pub opaque type Field[T] {
     key: html.CustomProperty,
     presence: bool,
     quote_nested: bool,
-    encode: own fn(T) -> String
+    encode: own fn(T) -> String nowait
 }
 
 // Rocket v1.0.5 utils/text.ts: acronym boundaries, letter/digit boundaries,
@@ -202,7 +202,7 @@ fn attribute_name(name: String) -> String {
 pub fn field[T, V](
     take name: String,
     take codec: PropCodec[V],
-    take get: own fn(T) -> V,
+    take get: own fn(T) -> V nowait,
 ) -> Field[T] {
     let key = option.unwrap(html.custom_property(attribute_name(name)))
     Field(
@@ -305,7 +305,7 @@ pub fn component[T](
     Component(tag: take tag, fields: take fields, manifest: take manifest)
 }
 
-pub fn declare[T](mut h: html.Writer, c: Component[T], body: scoped fn(mut html.Writer)) {
+pub fn declare[T](mut h: html.Writer, c: Component[T], body: scoped fn(mut html.Writer) nowait) {
     let mut key = string.from("rocket:")
     string.push(mut key, html.tag_name(c.tag))
     let marker = option.unwrap(html.data_key(take key))
@@ -322,8 +322,8 @@ pub fn instance[T](
     mut h: html.Writer,
     c: Component[T],
     value: T,
-    attrs: scoped fn(mut html.Attrs),
-    children: scoped fn(mut html.Writer),
+    attrs: scoped fn(mut html.Attrs) nowait,
+    children: scoped fn(mut html.Writer) nowait,
 ) {
     html.custom_element(
         mut h,

@@ -77,8 +77,8 @@ fn refusal(why: html.Error) -> String {
 /// called twice for one part or when html refuses a call inside.
 pub fn div(
     mut el: Element,
-    attrs: scoped fn(mut html.Attrs),
-    children: scoped fn(mut html.Writer),
+    attrs: scoped fn(mut html.Attrs) nowait,
+    children: scoped fn(mut html.Writer) nowait,
 ) {
     if el.drawn {
         fail("datastar: a part draws one element")

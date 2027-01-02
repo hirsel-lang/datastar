@@ -29,11 +29,11 @@ fn keyed(prefix: String, key: html.Name, scope: Scope) -> html.DataKey {
     option.unwrap(html.data_key(take name))
 }
 
-pub fn on(mut a: html.Attrs, event: html.Name, build: scoped fn(mut html.Expr)) {
+pub fn on(mut a: html.Attrs, event: html.Name, build: scoped fn(mut html.Expr) nowait) {
     html.data_expression(mut a, keyed("on", event, Local), build)
 }
 
-pub fn ds(mut a: html.Attrs, plugin: Plugin, build: scoped fn(mut html.Expr)) {
+pub fn ds(mut a: html.Attrs, plugin: Plugin, build: scoped fn(mut html.Expr) nowait) {
     let name = match plugin {
         Text => "text",
         Show => "show",
@@ -57,7 +57,7 @@ pub fn ds_key(
     which: Keyed,
     key: html.Name,
     scope: Scope,
-    build: scoped fn(mut html.Expr),
+    build: scoped fn(mut html.Expr) nowait,
 ) {
     let prefix = match which {
         Class => "class",

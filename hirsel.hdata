@@ -23,10 +23,10 @@ pkg_v1.Workspace(
                 Published(
                     package: "hirsel.ai/html",
                     major: 2,
-                    root: "sha256:7e42f6cda68fddcd0d4786beb891a436f0e37c948188f6cd31aed5a37fc194fa",
+                    root: "sha256:2501f60a9e9a1e782fdf00f7725f980744a0def0eba3429d16550f50339351f6",
                     locator: Git(
                         url: "https://github.com/hirsel-lang/html",
-                        rev: "e119539b93362a53e6aa36cef9d89b35458a7c93",
+                        rev: "81cc980a8d6bbd989c918a4f7f44513bfc8c759f",
                         reference: None,
                         dir: None,
                     ),
